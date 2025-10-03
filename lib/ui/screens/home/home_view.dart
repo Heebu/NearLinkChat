@@ -18,7 +18,8 @@ class HomeView extends StackedView<HomeViewModel> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              viewModel.connectionStatus,
+              '',
+              // viewModel.connectionStatus,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 18,
@@ -31,7 +32,9 @@ class HomeView extends StackedView<HomeViewModel> {
             ElevatedButton.icon(
               icon: const Icon(Icons.wifi_tethering),
               label: const Text("Start Hosting"),
-              onPressed: viewModel.isHosting ? null : viewModel.startHosting,
+              onPressed: (){
+              //   viewModel.isHosting ? null : viewModel.startHosting,
+              }
             ),
             const SizedBox(height: 10),
 
@@ -64,25 +67,28 @@ class HomeView extends StackedView<HomeViewModel> {
                   ),
                 );
                 if (ip != null && ip.isNotEmpty) {
-                  viewModel.connectToPeer(ip);
+                  // viewModel.connectToPeer(ip);
                 }
               },
             ),
             const SizedBox(height: 20),
 
             // Navigation options
-            if (viewModel.isConnected || viewModel.isHosting) ...[
+            if (viewModel.isConnected) ...[
               ElevatedButton.icon(
                 icon: const Icon(Icons.chat),
                 label: const Text("Go to Chat"),
                 onPressed: (){
-                  viewModel.goToChat(context);},
+                  // viewModel.goToChat(context);
+                  },
               ),
               const SizedBox(height: 10),
               ElevatedButton.icon(
                 icon: const Icon(Icons.call),
                 label: const Text("Voice Call"),
-                onPressed: (){viewModel.startVoiceCall(context);},
+                onPressed: (){
+                  // viewModel.startVoiceCall(context);
+                  },
               ),
             ],
           ],

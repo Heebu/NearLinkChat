@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:nativewrappers/_internal/vm/lib/typed_data_patch.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:wifi_iot/wifi_iot.dart';
 
