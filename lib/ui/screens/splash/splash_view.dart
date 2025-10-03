@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/app_color.dart';
 import '../../../logic/managers/connection_manager.dart';
 import '../connect/connect_view.dart';
+import '../home/home_view.dart';
 
 class SplashView extends StatefulWidget {
   const SplashView({super.key});

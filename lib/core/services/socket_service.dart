@@ -7,25 +7,26 @@ typedef MessageHandler = void Function(Map<String, dynamic> message);
 typedef ConnectionHandler = void Function(String peerAddress);
 typedef ErrorHandler = void Function(Object error);
 typedef OnMessageHandler = void Function(Map<String, dynamic> msg);
+typedef SocketEventHandler = void Function();
 
 /// Socket service for LAN-based peer-to-peer chat and signaling.
-/// Works over Wi-Fi without internet access. One device acts as host.
+/// Supports text, signaling, and UDP voice streaming.
+/// Works over Wi-Fi without internet access.
 class SocketService {
   static const int tcpPort = 5050;
-  static const int udpPort = 5051; // reserved for voice streaming (UDP)
+  static const int udpPort = 5051;
+
   static OnMessageHandler? _onMessageHandler;
+  static ConnectionHandler? _onPeerConnected;
+  static ConnectionHandler? _onPeerDisconnected;
+  static ErrorHandler? _onError;
+  static SocketEventHandler? _onConnect;
+  static SocketEventHandler? _onDisconnect;
+
   static ServerSocket? _server;
   static Socket? _clientSocket;
   static final List<Socket> _clients = [];
   static RawDatagramSocket? _udpSocket;
-
-  static MessageHandler? _onMessage;
-  static ConnectionHandler? _onPeerConnected;
-  static ConnectionHandler? _onPeerDisconnected;
-  static ErrorHandler? _onError;
-  static bool get isServer => _server != null;
-  static bool get hasActiveConnections =>
-      _clients != null || _clients.isNotEmpty;
 
   static String? _hostIP;
 
@@ -33,8 +34,7 @@ class SocketService {
   static bool get isHost => _server != null;
 
   /// Whether connected to any peer(s)
-  static bool get isConnected =>
-      _clients.isNotEmpty || _clientSocket != null;
+  static bool get isConnected => _clients.isNotEmpty || _clientSocket != null;
 
   /// Return current host IP (if known)
   static String? get hostIP => _hostIP;
@@ -43,23 +43,18 @@ class SocketService {
   // Initialization
   // ---------------------------------------------------------------------------
 
-
-  static Future<void> initializeServer({int port = 5050}) async {
+  static Future<void> initializeServer({int port = tcpPort}) async {
     try {
       _server = await ServerSocket.bind(InternetAddress.anyIPv4, port);
       _server!.listen((client) {
         Logger.log("New peer connected: ${client.remoteAddress.address}");
         _clients.add(client);
-
-        // listen for messages
-        client.listen((data) {
-          final msg = utf8.decode(data);
-          _handleIncomingMessage(msg);
-        });
+        _handleIncomingData(client);
       });
       Logger.log("Socket server started on port $port.");
     } catch (e) {
       Logger.log("SocketService server init error: $e");
+      _onError?.call(e);
     }
   }
 
@@ -74,7 +69,7 @@ class SocketService {
     ErrorHandler? onError,
   }) async {
     try {
-      _onMessage = onMessage;
+      _onMessageHandler = onMessage;
       _onPeerConnected = onPeerConnected;
       _onPeerDisconnected = onPeerDisconnected;
       _onError = onError;
@@ -89,16 +84,30 @@ class SocketService {
         _onPeerConnected?.call(addr);
         _handleIncomingData(client);
       });
+
+      _onConnect?.call();
     } catch (e) {
       Logger.log("❌ Server start error: $e");
       _onError?.call(e);
     }
   }
 
-  /// Register callback for incoming signaling messages
+  /// Register callback for incoming messages
   static void setOnMessageHandler(OnMessageHandler handler) {
     _onMessageHandler = handler;
-    Logger.log("SocketService message handler registered.");
+    Logger.log("✅ SocketService message handler registered.");
+  }
+
+  /// Register callback for disconnect event
+  static void setOnDisconnectHandler(SocketEventHandler handler) {
+    _onDisconnect = handler;
+    Logger.log("✅ SocketService disconnect handler registered.");
+  }
+
+  /// Register callback for connect event
+  static void setOnConnectHandler(SocketEventHandler handler) {
+    _onConnect = handler;
+    Logger.log("✅ SocketService connect handler registered.");
   }
 
   // ---------------------------------------------------------------------------
@@ -108,21 +117,22 @@ class SocketService {
   static Future<void> connectToHost(
       String hostIP, {
         MessageHandler? onMessage,
-        int port = 5050,
+        int port = tcpPort,
         ErrorHandler? onError,
       }) async {
     try {
-      _onMessage = onMessage;
+      _onMessageHandler = onMessage;
       _onError = onError;
       _hostIP = hostIP;
 
       _clientSocket = await Socket.connect(
         hostIP,
-        tcpPort,
+        port,
         timeout: const Duration(seconds: 5),
       );
 
       Logger.log("🔗 Connected to host: $hostIP");
+      _onConnect?.call();
       _handleIncomingData(_clientSocket!);
     } catch (e) {
       Logger.log("❌ Failed to connect to host: $e");
@@ -152,6 +162,20 @@ class SocketService {
     }
   }
 
+  /// Send a signaling message (string or JSON)
+  static void sendSignalingMessage(dynamic payload) {
+    try {
+      final jsonPayload = payload is String
+          ? jsonDecode(payload)
+          : payload as Map<String, dynamic>;
+      sendMessage(jsonPayload);
+      Logger.log("📡 Signaling message sent: $jsonPayload");
+    } catch (e) {
+      Logger.log("❌ Signaling send error: $e");
+      _onError?.call(e);
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Voice Data (UDP)
   // ---------------------------------------------------------------------------
@@ -165,13 +189,13 @@ class SocketService {
         if (event == RawSocketEvent.read) {
           final dg = _udpSocket!.receive();
           if (dg != null) {
-            // handle incoming voice packet (PCM or Opus-encoded)
-            // Future: Forward to audio player or decode stream
+            // Future: handle audio stream packets here
           }
         }
       });
     } catch (e) {
       Logger.log("❌ UDP setup error: $e");
+      _onError?.call(e);
     }
   }
 
@@ -192,7 +216,7 @@ class SocketService {
           (data) {
         buffer.write(utf8.decode(data));
 
-        // Handle potential multi-packet messages separated by '\n'
+        // Handle multi-packet messages separated by '\n'
         while (buffer.toString().contains('\n')) {
           final parts = buffer.toString().split('\n');
           for (int i = 0; i < parts.length - 1; i++) {
@@ -202,15 +226,15 @@ class SocketService {
             try {
               final msg = jsonDecode(raw);
               if (msg is Map<String, dynamic>) {
-                _onMessage?.call(msg);
+                _onMessageHandler?.call(msg);
               } else {
-                _onMessage?.call({'type': 'raw', 'data': raw});
+                _onMessageHandler?.call({'type': 'raw', 'data': raw});
               }
             } catch (_) {
-              _onMessage?.call({'type': 'raw', 'data': raw});
+              _onMessageHandler?.call({'type': 'raw', 'data': raw});
             }
 
-            // Re-broadcast if host
+            // Re-broadcast to others if host
             if (isHost) {
               for (final other in _clients) {
                 if (other != client) {
@@ -238,26 +262,6 @@ class SocketService {
     );
   }
 
-  /// Send a signaling message (JSON payload)
-  static void sendSignalingMessage(String jsonPayload) {
-    Logger.log("Sending signaling message: $jsonPayload");
-    sendMessage(jsonPayload as Map<String, dynamic>);
-  }
-
-  /// Internal decode and dispatch logic
-  static void _handleIncomingMessage(String msg) {
-    try {
-      final parsed = jsonDecode(msg);
-      if (parsed is Map<String, dynamic>) {
-        _onMessageHandler?.call(parsed);
-      } else {
-        Logger.log("Received non-map message: $msg");
-      }
-    } catch (e) {
-      Logger.log("Failed to parse message: $e");
-    }
-  }
-
   // ---------------------------------------------------------------------------
   // Teardown
   // ---------------------------------------------------------------------------
@@ -271,9 +275,12 @@ class SocketService {
         c.destroy();
       }
       _clients.clear();
+
       Logger.log("🛑 All TCP connections closed.");
+      _onDisconnect?.call();
     } catch (e) {
       Logger.log("❌ Disconnect error: $e");
+      _onError?.call(e);
     }
   }
 
@@ -292,21 +299,15 @@ class SocketService {
 
   static Future<void> dispose() async {
     try {
-      for (var c in _clients) {
-        await c.close();
-      }
-      _clients.clear();
-
+      await disconnect();
+      await shutdownUDP();
       await _server?.close();
       _server = null;
-
-      await _clientSocket?.close();
-      _clientSocket = null;
-
       _onMessageHandler = null;
-      Logger.log("SocketService disposed.");
+      Logger.log("SocketService fully disposed.");
     } catch (e) {
       Logger.log("Error disposing SocketService: $e");
+      _onError?.call(e);
     }
   }
 }

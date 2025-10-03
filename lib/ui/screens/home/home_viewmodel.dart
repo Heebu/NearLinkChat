@@ -1,85 +1,80 @@
+import 'dart:convert';
 import 'package:stacked/stacked.dart';
-import '/app/app.locator.dart';
-import '/app/app.router.dart';
-import '/core/services/socket_service.dart';
-import '/core/utils/logger.dart';
+import '../../../core/services/socket_service.dart';
+import '../../../data/models/message_model.dart';
+import '../../../data/models/user_model.dart';
+
 
 class HomeViewModel extends BaseViewModel {
-  final _navService = locator<NavigationService>();
+  final SocketService _socketService = SocketService();
 
-  bool _isHosting = false;
   bool _isConnected = false;
-  String _status = "Not connected";
-
-  bool get isHosting => _isHosting;
   bool get isConnected => _isConnected;
-  String get connectionStatus => _status;
 
-  // ------------------------ HOSTING ------------------------
+  List<UserModel> _connectedUsers = [];
+  List<UserModel> get connectedUsers => _connectedUsers;
 
-  Future<void> startHosting() async {
+  List<MessageModel> _messages = [];
+  List<MessageModel> get messages => _messages;
+
+  Future<void> initSocket() async {
     setBusy(true);
     try {
-      await SocketService.startServer(onMessage: _onSocketMessage);
-      _isHosting = true;
+      await SocketService.startUDP();
+
+      SocketService.setOnMessageHandler(_onSocketMessage);
+      SocketService.setOnDisconnectHandler(_onDisconnected);
+
       _isConnected = true;
-      _status = "Hosting on local network";
-      Logger.log("✅ Hosting started successfully");
-      rebuildUi();
+      notifyListeners();
     } catch (e) {
-      Logger.log("❌ Failed to start host: $e");
-      _status = "Failed to start host: $e";
-    } finally {
-      setBusy(false);
+      print('Socket connection error: $e');
     }
+    setBusy(false);
   }
 
-  // ------------------------ CONNECTING ------------------------
-
-  Future<void> connectToPeer(String hostIp) async {
-    setBusy(true);
+  void _onSocketMessage(dynamic data) {
     try {
-      await SocketService.connectToHost(
-        hostIp,
-        onMessage: _onSocketMessage,
-      );
-      _isConnected = true;
-      _status = "Connected to $hostIp";
-      Logger.log("🔗 Connected to $hostIp successfully");
-      rebuildUi();
+      final decoded = jsonDecode(data);
+
+      switch (decoded['type']) {
+        case 'users':
+          _connectedUsers = (decoded['data'] as List)
+              .map((u) => UserModel.fromJson(u))
+              .toList();
+          break;
+
+        case 'message':
+          _messages.add(MessageModel.fromJson(decoded['data']));
+          break;
+
+        case 'update':
+        // Optional updates — e.g., status, typing, etc.
+          break;
+      }
+
+      notifyListeners();
     } catch (e) {
-      Logger.log("❌ Connection failed: $e");
-      _status = "Connection failed";
-    } finally {
-      setBusy(false);
+      print('Error handling socket message: $e');
     }
   }
 
-  // ------------------------ SOCKET HANDLER ------------------------
-
-  void _onSocketMessage(Map<String, dynamic> message) {
-    Logger.log("📨 Message received at HomeViewModel: $message");
-
-    // Handle simple messages for demo purposes
-    final type = message['type'];
-    if (type == 'chat') {
-      Logger.log("💬 Chat message received: ${message['text']}");
-    } else if (type == 'signal') {
-      Logger.log("📡 Signal received for call handling");
-    }
+  void sendMessage(String message, {String? to}) {
+    final payload = {
+      'type': 'message',
+      'data': {
+        'content': message,
+        'to': to,
+        'timestamp': DateTime.now().toIso8601String(),
+      },
+    };
+    SocketService.sendMessage(payload);
   }
 
-  // ------------------------ NAVIGATION ------------------------
-
-  void goToChat() {
-    _navService.navigateTo(Routes.chatView);
+  void _onDisconnected() {
+    _isConnected = false;
+    notifyListeners();
   }
-
-  void startVoiceCall() {
-    _navService.navigateTo(Routes.callView);
-  }
-
-  // ------------------------ CLEANUP ------------------------
 
   @override
   void dispose() {

@@ -75,13 +75,14 @@ class HomeView extends StackedView<HomeViewModel> {
               ElevatedButton.icon(
                 icon: const Icon(Icons.chat),
                 label: const Text("Go to Chat"),
-                onPressed: viewModel.goToChat,
+                onPressed: (){
+                  viewModel.goToChat(context);},
               ),
               const SizedBox(height: 10),
               ElevatedButton.icon(
                 icon: const Icon(Icons.call),
                 label: const Text("Voice Call"),
-                onPressed: viewModel.startVoiceCall,
+                onPressed: (){viewModel.startVoiceCall(context);},
               ),
             ],
           ],

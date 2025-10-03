@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:near_link/ui/screens/splash/splash_view.dart';
+import 'package:stacked_services/stacked_services.dart';
+import 'app/app.router.dart';
 import 'core/constants/light_theme.dart';
 import 'logic/managers/connection_manager.dart';
 
@@ -8,7 +10,6 @@ void main() async {
 
   // Initialize any necessary services (e.g. sockets, Firebase)
   await ConnectionManager.initialize();
-
   runApp(const NearLinkApp());
 }
 
@@ -23,7 +24,7 @@ class NearLinkApp extends StatelessWidget {
       theme: lightTheme,
       darkTheme: darkTheme,
       themeMode: ThemeMode.system,
-      home: const SplashView(),
+      home: SplashView(),
     );
   }
 }
