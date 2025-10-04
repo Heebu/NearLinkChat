@@ -38,7 +38,7 @@ dependencies:
 #  connectivity_plus: ^3.0.0
   connectivity_plus: ^7.0.0
   wifi_iot: ^0.3.19+2
-  flutter_webrtc: ^0.9.0
+  flutter_webrtc: any
   stacked_services: ^1.6.0
 
 dev_dependencies:
