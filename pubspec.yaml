@@ -39,6 +39,8 @@ dependencies:
   connectivity_plus: ^7.0.0
   wifi_iot: ^0.3.19+2
   flutter_webrtc: any
+  flutter_local_notifications: ^19.4.2
+  get: any
 
 dev_dependencies:
   flutter_test:

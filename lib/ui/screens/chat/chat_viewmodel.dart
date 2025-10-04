@@ -1,15 +1,24 @@
-import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'dart:async';
+
 import 'package:stacked/stacked.dart';
+import '../../../data/models/message_model.dart';
 import '/core/services/socket_service.dart';
 import '/core/utils/logger.dart';
 
 class ChatViewModel extends BaseViewModel {
-  final List<Map<String, dynamic>> messages = [];
   bool _isConnected = false;
   bool get isConnected => _isConnected;
 
   late String _peerIp;
+
+  final _messageStream = StreamController<MessageModel>.broadcast();
+  Stream<MessageModel> get messages => _messageStream.stream;
+
+  void handleIncomingMessage(MessageModel msg) {
+    _messageStream.add(msg);
+    print('[MessageViewModel] Message received: ${msg.content}');
+  }
+
 
   // ---------------------------------------------------------
   // Connection Setup
@@ -51,7 +60,7 @@ class ChatViewModel extends BaseViewModel {
       'timestamp': DateTime.now().toIso8601String(),
     };
 
-    messages.add(message);
+    _messageStream.add(MessageModel.fromJson(message));
     notifyListeners();
 
     SocketService.sendMessage({
@@ -64,11 +73,9 @@ class ChatViewModel extends BaseViewModel {
 
   void _onMessageReceived(Map<String, dynamic> msg) {
     Logger.log("Message received: $msg");
-    messages.add({
-      'sender': 'peer',
-      'text': msg['text'] ?? '[Unknown message]',
-      'timestamp': DateTime.now().toIso8601String(),
-    });
+    MessageModel message = MessageModel.fromJson(msg);
+    _messageStream.add(message);
+
     notifyListeners();
   }
 
@@ -90,6 +97,7 @@ class ChatViewModel extends BaseViewModel {
   @override
   void dispose() {
     closeConnection();
+    _messageStream.close();
     super.dispose();
   }
 }

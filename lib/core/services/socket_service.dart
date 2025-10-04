@@ -1,6 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:get/get.dart';
+import 'package:near_link/ui/screens/chat/chat_viewmodel.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import '../../data/models/message_model.dart';
+import '../../ui/screens/call/incoming_call.dart';
 import '/core/utils/logger.dart';
 import 'dart:math';
 
@@ -34,6 +39,14 @@ class SocketService {
   void Function()? onCallEnded;
   final _discoveredPeersController = StreamController<Map<String, String>>.broadcast();
   Stream<Map<String, String>> get discoveredPeersStream => _discoveredPeersController.stream;
+  static final SocketService _instance = SocketService._internal();
+  factory SocketService() => _instance;
+  SocketService._internal();
+  Socket? _socket;
+  bool _initialized = false;
+  final _viewModel = ChatViewModel();
+
+  final FlutterLocalNotificationsPlugin _notifications = FlutterLocalNotificationsPlugin();
 
   Timer? _discoveryTimer;
   String deviceName = "Unknown Device";
@@ -82,7 +95,7 @@ class SocketService {
       _server!.listen((client) {
         Logger.log("New peer connected: ${client.remoteAddress.address}");
         _clients.add(client);
-        _handleIncomingData(client);
+        _handleIncomingData2(client);
       });
       Logger.log("Socket server started on port $port.");
     } catch (e) {
@@ -91,39 +104,64 @@ class SocketService {
     }
   }
 
+  static void _handleIncomingData2(Socket client) {
+    final addr = client.remoteAddress.address;
+    final buffer = StringBuffer();
+
+    client.listen(
+          (data) {
+        buffer.write(utf8.decode(data));
+
+        // Handle multi-packet messages separated by '\n'
+        while (buffer.toString().contains('\n')) {
+          final parts = buffer.toString().split('\n');
+          for (int i = 0; i < parts.length - 1; i++) {
+            final raw = parts[i].trim();
+            if (raw.isEmpty) continue;
+
+            try {
+              final msg = jsonDecode(raw);
+              if (msg is Map<String, dynamic>) {
+                _onMessageHandler?.call(msg);
+              } else {
+                _onMessageHandler?.call({'type': 'raw', 'data': raw});
+              }
+            } catch (_) {
+              _onMessageHandler?.call({'type': 'raw', 'data': raw});
+            }
+
+            // Re-broadcast to others if host
+            if (isHost) {
+              for (final other in _clients) {
+                if (other != client) {
+                  other.write(raw + "\n");
+                }
+              }
+            }
+          }
+          buffer.clear();
+          buffer.write(parts.last);
+        }
+      },
+      onError: (err) {
+        Logger.log("⚠️ Socket error from $addr: $err");
+        _onError?.call(err);
+        _clients.remove(client);
+        client.destroy();
+        _onPeerDisconnected?.call(addr);
+      },
+      onDone: () {
+        Logger.log("🔌 Disconnected: $addr");
+        _clients.remove(client);
+        _onPeerDisconnected?.call(addr);
+      },
+    );
+  }
+
+
   // ---------------------------------------------------------------------------
   // Server Mode
   // ---------------------------------------------------------------------------
-
-  // static Future<void> startServer({
-  //   MessageHandler? onMessage,
-  //   ConnectionHandler? onPeerConnected,
-  //   ConnectionHandler? onPeerDisconnected,
-  //   ErrorHandler? onError,
-  // }) async {
-  //   try {
-  //     _onMessageHandler = onMessage;
-  //     _onPeerConnected = onPeerConnected;
-  //     _onPeerDisconnected = onPeerDisconnected;
-  //     _onError = onError;
-  //
-  //     _server = await ServerSocket.bind(InternetAddress.anyIPv4, tcpPort);
-  //     Logger.log("📡 Host started on ${_server!.address.address}:$tcpPort");
-  //
-  //     _server!.listen((client) {
-  //       final addr = client.remoteAddress.address;
-  //       Logger.log("👥 Peer connected: $addr");
-  //       _clients.add(client);
-  //       _onPeerConnected?.call(addr);
-  //       _handleIncomingData(client);
-  //     });
-  //
-  //     _onClientConnected?.call;
-  //   } catch (e) {
-  //     Logger.log("❌ Server start error: $e");
-  //     _onError?.call(e);
-  //   }
-  // }
 
   Future<void> startServer() async {
     try {
@@ -136,7 +174,7 @@ class SocketService {
         Logger.log("👥 Peer connected: $addr");
         _clients.add(client);
         _onPeerConnected?.call(addr);
-        _handleIncomingData(client);
+        _handleIncomingData2(client);
       });
 
       _connectionController.add('host_started');
@@ -184,32 +222,6 @@ class SocketService {
   // Client Mode
   // ---------------------------------------------------------------------------
 
-  // static Future<void> connectToHost(
-  //     String hostIP, {
-  //       MessageHandler? onMessage,
-  //       int port = tcpPort,
-  //       ErrorHandler? onError,
-  //     }) async {
-  //   try {
-  //     _onMessageHandler = onMessage;
-  //     _onError = onError;
-  //     _hostIP = hostIP;
-  //
-  //     _clientSocket = await Socket.connect(
-  //       hostIP,
-  //       port,
-  //       timeout: const Duration(seconds: 5),
-  //     );
-  //
-  //     Logger.log("🔗 Connected to host: $hostIP");
-  //     _onClientConnected?.call;
-  //     _handleIncomingData(_clientSocket!);
-  //   } catch (e) {
-  //     Logger.log("❌ Failed to connect to host: $e");
-  //     _onError?.call(e);
-  //     rethrow;
-  //   }
-  // }
 
   Future<void> connectToHost(String hostIp, {int port = tcpPort}) async {
     try {
@@ -224,7 +236,7 @@ class SocketService {
       Logger.log("✅ Connected to $hostIp");
       _onClientConnected?.call(hostIp);
       _connectionController.add('connected');
-      _handleIncomingData(_clientSocket!);
+      _handleIncomingData2(_clientSocket!);
     } catch (e) {
       Logger.log("❌ Connection error: $e");
       _onError?.call(e);
@@ -300,59 +312,6 @@ class SocketService {
   // Internal: Data Handling
   // ---------------------------------------------------------------------------
 
-  static void _handleIncomingData(Socket client) {
-    final addr = client.remoteAddress.address;
-    final buffer = StringBuffer();
-
-    client.listen(
-          (data) {
-        buffer.write(utf8.decode(data));
-
-        // Handle multi-packet messages separated by '\n'
-        while (buffer.toString().contains('\n')) {
-          final parts = buffer.toString().split('\n');
-          for (int i = 0; i < parts.length - 1; i++) {
-            final raw = parts[i].trim();
-            if (raw.isEmpty) continue;
-
-            try {
-              final msg = jsonDecode(raw);
-              if (msg is Map<String, dynamic>) {
-                _onMessageHandler?.call(msg);
-              } else {
-                _onMessageHandler?.call({'type': 'raw', 'data': raw});
-              }
-            } catch (_) {
-              _onMessageHandler?.call({'type': 'raw', 'data': raw});
-            }
-
-            // Re-broadcast to others if host
-            if (isHost) {
-              for (final other in _clients) {
-                if (other != client) {
-                  other.write(raw + "\n");
-                }
-              }
-            }
-          }
-          buffer.clear();
-          buffer.write(parts.last);
-        }
-      },
-      onError: (err) {
-        Logger.log("⚠️ Socket error from $addr: $err");
-        _onError?.call(err);
-        _clients.remove(client);
-        client.destroy();
-        _onPeerDisconnected?.call(addr);
-      },
-      onDone: () {
-        Logger.log("🔌 Disconnected: $addr");
-        _clients.remove(client);
-        _onPeerDisconnected?.call(addr);
-      },
-    );
-  }
 
 
 
@@ -458,6 +417,77 @@ class SocketService {
       _onError?.call(e);
     }
   }
+
+
+  Future<void> init() async {
+    if (_initialized) return;
+    _initialized = true;
+
+    // Notification init
+    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const initSettings = InitializationSettings(android: android);
+    await _notifications.initialize(initSettings);
+
+    // Start listening server
+    _server = await ServerSocket.bind(InternetAddress.anyIPv4, 5050);
+    _server?.listen(_handleIncomingConnection);
+
+    print('[SocketService] Listening on port 5050');
+  }
+
+  void _handleIncomingConnection(Socket client) {
+    _socket = client;
+    print('[SocketService] Connected: ${client.remoteAddress.address}');
+    client.listen(
+          (data) => _handleIncomingData(utf8.decode(data)),
+      onError: (e) => print('[SocketService] Error: $e'),
+      onDone: () => print('[SocketService] Disconnected.'),
+    );
+  }
+
+  void _handleIncomingData(String raw) async {
+    try {
+      final Map<String, dynamic> data = jsonDecode(raw);
+      final type = data['type'];
+
+      if (type == 'message') {
+        final msg = MessageModel.fromJson(data);
+        _viewModel.handleIncomingMessage(msg);
+
+        await _showNotification(msg.senderName, msg.content);
+      }
+
+      if (type == 'call') {
+        Get.to(() => IncomingCallScreen(
+          callerName: data['from'],
+          callId: data['callId'],
+        ));
+
+        await _showNotification('Incoming Call', 'From ${data['from']}');
+      }
+    } catch (e) {
+      print('[SocketService] Data error: $e');
+    }
+  }
+
+  Future<void> _showNotification(String title, String body) async {
+    const android = AndroidNotificationDetails(
+      'nearlink_channel',
+      'NearLink Alerts',
+      importance: Importance.max,
+      priority: Priority.high,
+      playSound: true,
+    );
+    const details = NotificationDetails(android: android);
+    await _notifications.show(0, title, body, details);
+  }
+
+  void send(Map<String, dynamic> data) {
+    if (_socket != null) {
+      _socket!.write(jsonEncode(data));
+    }
+  }
+
 
   static Future<void> stopServer() async {
     await disconnect();

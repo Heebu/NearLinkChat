@@ -1,12 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:near_link/ui/screens/splash/splash_view.dart';
 import 'core/constants/light_theme.dart';
+import 'core/services/socket_service.dart';
 import 'logic/managers/connection_manager.dart';
+
+final FlutterLocalNotificationsPlugin notifications = FlutterLocalNotificationsPlugin();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize any necessary services (e.g. sockets, Firebase)
+  const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+  const initSettings = InitializationSettings(android: android);
+  await notifications.initialize(initSettings);
+  await SocketService().init();
   await ConnectionManager.initialize();
   runApp(const NearLinkApp());
 }
@@ -22,7 +29,7 @@ class NearLinkApp extends StatelessWidget {
       theme: lightTheme,
       darkTheme: darkTheme,
       themeMode: ThemeMode.system,
-      home: SplashView(),
+      home: const SplashView(),
     );
   }
 }
