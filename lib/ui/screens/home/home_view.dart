@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:stacked/stacked.dart';
+import '../discover/discover_view.dart';
 import 'home_viewmodel.dart';
 
 class HomeView extends StackedView<HomeViewModel> {
@@ -17,6 +18,27 @@ class HomeView extends StackedView<HomeViewModel> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // Local IP section
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(
+                  child: Text(
+                    "Your IP: ${viewModel.localIp}",
+                    style: const TextStyle(fontSize: 16),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.copy),
+                  onPressed: viewModel.localIp.contains("Error")
+                      ? null
+                      : viewModel.copyLocalIp,
+                  tooltip: "Copy IP",
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
             Text(
               viewModel.connectionStatus,
               textAlign: TextAlign.center,
@@ -31,9 +53,8 @@ class HomeView extends StackedView<HomeViewModel> {
             ElevatedButton.icon(
               icon: const Icon(Icons.wifi_tethering),
               label: const Text("Start Hosting"),
-              onPressed: (){
-              viewModel.isHosting ? null : viewModel.startHosting;
-              }
+              onPressed:
+              viewModel.isHosting ? null : () => viewModel.startHosting(),
             ),
             const SizedBox(height: 10),
 
@@ -41,7 +62,9 @@ class HomeView extends StackedView<HomeViewModel> {
             ElevatedButton.icon(
               icon: const Icon(Icons.link),
               label: const Text("Connect to Peer"),
-              onPressed: viewModel.isConnected ? null : () async {
+              onPressed: viewModel.isConnected
+                  ? null
+                  : () async {
                 final controller = TextEditingController();
                 final ip = await showDialog<String>(
                   context: context,
@@ -52,6 +75,7 @@ class HomeView extends StackedView<HomeViewModel> {
                       decoration: const InputDecoration(
                         labelText: "Enter Host IP Address",
                       ),
+                      keyboardType: TextInputType.number,
                     ),
                     actions: [
                       TextButton(
@@ -59,37 +83,55 @@ class HomeView extends StackedView<HomeViewModel> {
                         child: const Text("Cancel"),
                       ),
                       ElevatedButton(
-                        onPressed: () => Navigator.pop(ctx, controller.text),
+                        onPressed: () =>
+                            Navigator.pop(ctx, controller.text.trim()),
                         child: const Text("Connect"),
                       ),
                     ],
                   ),
                 );
                 if (ip != null && ip.isNotEmpty) {
-                  viewModel.connectToPeer(ip);
+                  viewModel.connectToPeer(context, ip);
                 }
               },
             ),
             const SizedBox(height: 20),
+          if(!viewModel.isConnected) ElevatedButton.icon(
+              icon: const Icon(Icons.wifi_tethering),
+              label: const Text("Scan Nearby Devices"),
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const DiscoveryView()),
+                );
+              },
+            ),
+
 
             // Navigation options
             if (viewModel.isConnected) ...[
               ElevatedButton.icon(
                 icon: const Icon(Icons.chat),
                 label: const Text("Go to Chat"),
-                onPressed: (){
-                  // viewModel.goToChat(context);
-                  },
+                onPressed: () =>
+                    viewModel.goToChat(context, "192.168.0.103"),
               ),
               const SizedBox(height: 10),
               ElevatedButton.icon(
                 icon: const Icon(Icons.call),
                 label: const Text("Voice Call"),
-                onPressed: (){
-                  // viewModel.startVoiceCall(context);
-                  },
+                onPressed: () => viewModel.startVoiceCall(context),
               ),
             ],
+
+            if (viewModel.isConnected) ...[
+              ElevatedButton.icon(
+                icon: const Icon(Icons.cancel),
+                label: const Text("Disconnect"),
+                onPressed: viewModel.disconnect,
+              ),
+            ]
+
           ],
         ),
       ),

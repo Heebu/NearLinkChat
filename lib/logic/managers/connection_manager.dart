@@ -60,9 +60,10 @@ class ConnectionManager {
 
   static Future<void> startServer() async {
     try {
-      await SocketService.startServer(onMessage: (msg) {
-        onMessageReceived?.call(msg['message']);
-      });
+      // await SocketService.startServer(onMessage: (msg) {
+      //   onMessageReceived?.call(msg['message']);
+      // });
+      await SocketService().startServer();
       _isHosting = true;
       _currentMode = ConnectionMode.local;
       onStatusChanged?.call("Hosting local session...");
@@ -74,9 +75,7 @@ class ConnectionManager {
 
   static Future<void> connectToServer(String hostIP) async {
     try {
-      await SocketService.connectToHost(hostIP, onMessage: (msg) {
-        onMessageReceived?.call(msg['message']);
-      });
+      await SocketService().connectToHost(hostIP);
       _isHosting = false;
       _currentMode = ConnectionMode.local;
       onStatusChanged?.call("Connected to $hostIP");

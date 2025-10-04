@@ -1,75 +1,95 @@
-import 'dart:io';
+import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:stacked/stacked.dart';
-import '../../../core/services/peer_discovery_helper.dart';
+import '/core/services/socket_service.dart';
 import '/core/utils/logger.dart';
 
 class ChatViewModel extends BaseViewModel {
-  final List<Map<String, String>> _messages = [];
-  List<Map<String, String>> get messages => _messages;
-
-  List<String> _availablePeers = [];
-  List<String> get availablePeers => _availablePeers;
-
-  Socket? _peerSocket;
+  final List<Map<String, dynamic>> messages = [];
   bool _isConnected = false;
-
   bool get isConnected => _isConnected;
 
-  Future<void> connectToPeer(String ipAddress) async {
-    setBusy(true);
-    try {
-      Logger.log("Connecting to peer at $ipAddress:5050 ...");
-      _peerSocket = await Socket.connect(ipAddress, 5050);
-      _isConnected = true;
-      _listenToPeer(_peerSocket!);
-      Logger.log("Connected to peer: $ipAddress");
-      notifyListeners();
-    } catch (e) {
-      Logger.log("Error connecting to peer: $e");
-    } finally {
-      setBusy(false);
-    }
-  }
+  late String _peerIp;
 
-  void _listenToPeer(Socket socket) {
-    socket.listen((data) {
-      final message = String.fromCharCodes(data).trim();
-      _messages.add({"sender": "peer", "text": message});
-      Logger.log("Received: $message");
-      notifyListeners();
-    }, onError: (error) {
-      Logger.log("Socket error: $error");
-    }, onDone: () {
-      Logger.log("Peer disconnected.");
-      _isConnected = false;
-      notifyListeners();
-    });
-  }
+  // ---------------------------------------------------------
+  // Connection Setup
+  // ---------------------------------------------------------
+  Future<void> connectToPeer(String peerIp) async {
+    _peerIp = peerIp;
+    Logger.log("Attempting connection to $_peerIp...");
 
-  void sendMessage(String text) {
-    if (text.isEmpty) return;
-    if (_peerSocket != null && _isConnected) {
-      _peerSocket!.write(text + "\n");
-      _messages.add({"sender": "me", "text": text});
-      Logger.log("Sent: $text");
-      notifyListeners();
+    // Register handlers
+    SocketService.setOnMessageHandler(_onMessageReceived);
+    SocketService.setOnDisconnectHandler(_onDisconnected);
+
+    // If not already connected, connect now
+    if (!SocketService.isConnected) {
+      try {
+        await SocketService().connectToHost(peerIp);
+        _isConnected = true;
+        Logger.log("Connected to $_peerIp");
+      } catch (e) {
+        Logger.log("❌ Connection error: $e");
+        _isConnected = false;
+      }
     } else {
-      Logger.log("Not connected to any peer.");
+      _isConnected = true;
     }
-  }
 
-  Future<void> scanForPeers() async {
-    setBusy(true);
-    final peers = await PeerDiscoveryHelper.discoverPeers();
-    _availablePeers = peers;
     notifyListeners();
-    setBusy(false);
   }
 
-  void closeConnection() {
-    _peerSocket?.close();
-    _peerSocket = null;
+  // ---------------------------------------------------------
+  // Messaging
+  // ---------------------------------------------------------
+  void sendMessage(String text) {
+    if (text.isEmpty || !_isConnected) return;
+
+    final message = {
+      'sender': 'me',
+      'text': text,
+      'timestamp': DateTime.now().toIso8601String(),
+    };
+
+    messages.add(message);
+    notifyListeners();
+
+    SocketService.sendMessage({
+      'sender': 'peer',
+      'text': text,
+    });
+
+    Logger.log("Message sent: $text");
+  }
+
+  void _onMessageReceived(Map<String, dynamic> msg) {
+    Logger.log("Message received: $msg");
+    messages.add({
+      'sender': 'peer',
+      'text': msg['text'] ?? '[Unknown message]',
+      'timestamp': DateTime.now().toIso8601String(),
+    });
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------
+  // Disconnect Handling
+  // ---------------------------------------------------------
+  void closeConnection() async {
+    await SocketService.disconnect();
     _isConnected = false;
     notifyListeners();
+  }
+
+  void _onDisconnected() {
+    _isConnected = false;
+    Logger.log("Peer disconnected");
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    closeConnection();
+    super.dispose();
   }
 }

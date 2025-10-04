@@ -1,94 +1,202 @@
+import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:near_link/ui/screens/chat/chat_view.dart';
 import 'package:stacked/stacked.dart';
+import 'package:flutter/services.dart';
 
-import '../../../logic/managers/connection_manager.dart';
-import '../../../core/utils/logger.dart';
+import '../../../core/services/socket_service.dart'; // for Clipboard
 
 class HomeViewModel extends BaseViewModel {
-  bool _isConnected = false;
-  bool _isHosting = false;
-  String _connectionStatus = 'Not connected';
+  final SocketService _socketService = SocketService();
 
+  bool _isConnected = false;
   bool get isConnected => _isConnected;
+
+  bool _isHosting = false;
   bool get isHosting => _isHosting;
+
+  String _connectionStatus = "Not connected";
   String get connectionStatus => _connectionStatus;
 
+  String _localIp = "Fetching IP...";
+  String get localIp => _localIp;
+
+  StreamSubscription? _socketSubscription;
+
   HomeViewModel() {
-    _initialize();
+    _fetchLocalIp();
+    _listenToSocketEvents();
   }
 
-  /// Initialize connection manager and listen to updates
-  Future<void> _initialize() async {
-    Logger.log("HomeViewModel: Initializing...");
-    await ConnectionManager.initialize();
-
-    ConnectionManager.onStatusChanged = (status) {
-      _connectionStatus = status;
-      notifyListeners();
-    };
-
-    ConnectionManager.onMessageReceived = (msg) {
-      Logger.log("Message received at HomeViewModel: $msg");
-      // you can handle signaling or simple messages here
-    };
-
-    await ConnectionManager.detectMode();
-    _updateStatus();
-  }
-
-  void _updateStatus() {
-    _isConnected = ConnectionManager.currentMode != ConnectionMode.none;
-    _isHosting = ConnectionManager.isHosting;
+  // --- Get local device IP
+  Future<void> _fetchLocalIp() async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      if (interfaces.isNotEmpty && interfaces.first.addresses.isNotEmpty) {
+        _localIp = interfaces.first.addresses.first.address;
+      } else {
+        _localIp = "Unknown IP";
+      }
+    } catch (e) {
+      _localIp = "Error: $e";
+    }
     notifyListeners();
   }
 
-  /// Start hosting a socket server
-  Future<void> startHosting() async {
-    setBusy(true);
-    try {
-      await ConnectionManager.startServer();
-      _connectionStatus = "Hosting session...";
+  void _listenToSocketEvents() {
+    _socketSubscription = _socketService.connectionStream.listen((event) {
+      _handleSocketEvent(event);
+    });
+  }
+
+  void _handleSocketEvent(String event) {
+    if (event == 'connected') {
+      _isConnected = true;
+      _connectionStatus = "Connected";
+    } else if (event == 'disconnected') {
+      _isConnected = false;
+      _connectionStatus = "Disconnected";
+    } else if (event == 'host_started') {
       _isHosting = true;
-      _isConnected = true;
-    } catch (e) {
-      Logger.log("Error starting host: $e");
-      _connectionStatus = "Error: $e";
+      _connectionStatus = "Hosting session started";
     }
-    setBusy(false);
     notifyListeners();
   }
 
-  /// Connect to another peer using IP
-  Future<void> connectToPeer(String hostIP) async {
-    setBusy(true);
+  Future<void> startHosting() async {
+    _connectionStatus = "Starting host...";
+    notifyListeners();
+
     try {
-      await ConnectionManager.connectToServer(hostIP);
-      _connectionStatus = "Connected to $hostIP";
-      _isConnected = true;
+      await _socketService.startServer();
+      _isHosting = true;
+      _connectionStatus = "Hosting. Waiting for peers...";
     } catch (e) {
-      Logger.log("Error connecting to peer: $e");
-      _connectionStatus = "Error: $e";
+      _connectionStatus = "Failed to start host: $e";
     }
-    setBusy(false);
     notifyListeners();
   }
 
-  /// Navigate to chat screen
-  void goToChat(BuildContext context) {
-    Navigator.of(context).pushNamed('/chat');
+  // Future<void> connectToPeer(String hostIp) async {
+  //   if (!_isValidIp(hostIp)) {
+  //     _connectionStatus = "Invalid IP Address";
+  //     notifyListeners();
+  //     return;
+  //   }
+  //
+  //   _connectionStatus = "Connecting to $hostIp...";
+  //   notifyListeners();
+  //
+  //   try {
+  //     await _socketService.connectToHost(hostIp);
+  //     _isConnected = true;
+  //     _connectionStatus = "Connected to $hostIp";
+  //   } catch (e) {
+  //     _isConnected = false;
+  //     _connectionStatus = "Connection failed: $e";
+  //   }
+  //   notifyListeners();
+  // }
+
+  bool _isValidIp(String ip) {
+    final regex = RegExp(
+      r'^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$',
+    );
+    return regex.hasMatch(ip);
   }
 
-  /// Navigate to voice call screen
+  Future<void> connectToPeer(context, String hostIp) async {
+   // if(_isConnected || _isHosting)
+
+   if(true){
+     _connectionStatus = "Checking network reachability...";
+     notifyListeners();
+
+     // if(hostIp == _localIp){
+     //   ScaffoldMessenger.of(context).showSnackBar(
+     //     SnackBar(content: Text('You can not use your own IP address')),
+     //   );
+     //   return;
+     // }
+
+     _isValidIp(hostIp);
+     if (!_isValidIp(hostIp)) {
+       ScaffoldMessenger.of(context).showSnackBar(
+         SnackBar(content: Text('Invalid IP Address: $hostIp')),
+       );
+       return;
+     }
+
+     final reachable = await isHostReachable(hostIp);
+     if (!reachable) {
+       ScaffoldMessenger.of(context).showSnackBar(
+         SnackBar(content: Text('Device $hostIp is not reachable.')),
+       );
+       return;
+     }
+
+     _connectionStatus = "Connecting to $hostIp...";
+     notifyListeners();
+
+     try {
+       await _socketService.connectToHost(hostIp);
+       _isConnected = true;
+       _connectionStatus = "Connected to $hostIp";
+     } catch (e) {
+       _isConnected = false;
+       _connectionStatus = "Connection failed: $e";
+     }
+     notifyListeners();
+   }
+
+  }
+
+  Future<bool> isHostReachable(String hostIp) async {
+    try {
+      final socket = await Socket.connect(
+        hostIp,
+        5050,
+        // SocketService.tcpPort,
+        timeout: const Duration(seconds: 2),
+      );
+      socket.destroy();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void copyLocalIp() {
+    Clipboard.setData(ClipboardData(text: _localIp));
+  }
+
+  void goToChat(BuildContext context, String peerIp) {
+Navigator.push(context, MaterialPageRoute(builder: (context) => ChatView(peerIp: peerIp,),));
+  }
+
   void startVoiceCall(BuildContext context) {
-    Navigator.of(context).pushNamed('/voiceCall');
+    Navigator.of(context).pushNamed('/voice_call');
   }
 
-  /// Disconnect
   Future<void> disconnect() async {
-    await ConnectionManager.disconnect();
-    _connectionStatus = "Disconnected";
+    _connectionStatus = "Disconnecting...";
+    notifyListeners();
+    await SocketService.safeShutdown();
     _isConnected = false;
     _isHosting = false;
+    _connectionStatus = "Disconnected.";
     notifyListeners();
+  }
+
+
+  @override
+  void dispose() {
+    _socketSubscription?.cancel();
+    _socketService.disconnectConnection();
+    super.dispose();
   }
 }

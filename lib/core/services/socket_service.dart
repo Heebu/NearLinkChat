@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '/core/utils/logger.dart';
+import 'dart:math';
 
 typedef MessageHandler = void Function(Map<String, dynamic> message);
 typedef ConnectionHandler = void Function(String peerAddress);
@@ -16,7 +17,8 @@ typedef DisconnectHandler = void Function();
 class SocketService {
   static const int tcpPort = 5050;
   static const int udpPort = 5051;
-
+  final _connectionController = StreamController<String>.broadcast();
+  Stream<String> get connectionStream => _connectionController.stream;
   static OnMessageHandler? _onMessageHandler;
   static ConnectionHandler? _onPeerConnected;
   static ConnectionHandler? _onPeerDisconnected;
@@ -27,6 +29,37 @@ class SocketService {
   static Socket? _clientSocket;
   static final List<Socket> _clients = [];
   static RawDatagramSocket? _udpSocket;
+  void Function()? onCallReceived;
+  void Function()? onCallAccepted;
+  void Function()? onCallEnded;
+  final _discoveredPeersController = StreamController<Map<String, String>>.broadcast();
+  Stream<Map<String, String>> get discoveredPeersStream => _discoveredPeersController.stream;
+
+  Timer? _discoveryTimer;
+  String deviceName = "Unknown Device";
+
+  void sendCallRequest(String peerIp) {
+    sendMessage({
+      'type': 'call_request',
+      'to': peerIp,
+    });
+  }
+
+  void acceptCall() {
+    sendMessage({'type': 'call_accept'});
+    onCallAccepted?.call();
+  }
+
+  void rejectCall() {
+    sendMessage({'type': 'call_reject'});
+  }
+
+  void endCall() {
+    sendMessage({'type': 'call_end'});
+    onCallEnded?.call();
+  }
+
+
 
   static String? _hostIP;
 
@@ -62,20 +95,41 @@ class SocketService {
   // Server Mode
   // ---------------------------------------------------------------------------
 
-  static Future<void> startServer({
-    MessageHandler? onMessage,
-    ConnectionHandler? onPeerConnected,
-    ConnectionHandler? onPeerDisconnected,
-    ErrorHandler? onError,
-  }) async {
-    try {
-      _onMessageHandler = onMessage;
-      _onPeerConnected = onPeerConnected;
-      _onPeerDisconnected = onPeerDisconnected;
-      _onError = onError;
+  // static Future<void> startServer({
+  //   MessageHandler? onMessage,
+  //   ConnectionHandler? onPeerConnected,
+  //   ConnectionHandler? onPeerDisconnected,
+  //   ErrorHandler? onError,
+  // }) async {
+  //   try {
+  //     _onMessageHandler = onMessage;
+  //     _onPeerConnected = onPeerConnected;
+  //     _onPeerDisconnected = onPeerDisconnected;
+  //     _onError = onError;
+  //
+  //     _server = await ServerSocket.bind(InternetAddress.anyIPv4, tcpPort);
+  //     Logger.log("📡 Host started on ${_server!.address.address}:$tcpPort");
+  //
+  //     _server!.listen((client) {
+  //       final addr = client.remoteAddress.address;
+  //       Logger.log("👥 Peer connected: $addr");
+  //       _clients.add(client);
+  //       _onPeerConnected?.call(addr);
+  //       _handleIncomingData(client);
+  //     });
+  //
+  //     _onClientConnected?.call;
+  //   } catch (e) {
+  //     Logger.log("❌ Server start error: $e");
+  //     _onError?.call(e);
+  //   }
+  // }
 
+  Future<void> startServer() async {
+    try {
       _server = await ServerSocket.bind(InternetAddress.anyIPv4, tcpPort);
-      Logger.log("📡 Host started on ${_server!.address.address}:$tcpPort");
+      Logger.log("📡 Server started at ${_server!.address.address}:$tcpPort");
+      _hostIP = _server!.address.address;
 
       _server!.listen((client) {
         final addr = client.remoteAddress.address;
@@ -85,12 +139,14 @@ class SocketService {
         _handleIncomingData(client);
       });
 
-      _onClientConnected?.call;
+      _connectionController.add('host_started');
     } catch (e) {
       Logger.log("❌ Server start error: $e");
       _onError?.call(e);
     }
   }
+
+
 
   /// Register callback for incoming messages
   static void setOnMessageHandler(OnMessageHandler handler) {
@@ -128,32 +184,54 @@ class SocketService {
   // Client Mode
   // ---------------------------------------------------------------------------
 
-  static Future<void> connectToHost(
-      String hostIP, {
-        MessageHandler? onMessage,
-        int port = tcpPort,
-        ErrorHandler? onError,
-      }) async {
-    try {
-      _onMessageHandler = onMessage;
-      _onError = onError;
-      _hostIP = hostIP;
+  // static Future<void> connectToHost(
+  //     String hostIP, {
+  //       MessageHandler? onMessage,
+  //       int port = tcpPort,
+  //       ErrorHandler? onError,
+  //     }) async {
+  //   try {
+  //     _onMessageHandler = onMessage;
+  //     _onError = onError;
+  //     _hostIP = hostIP;
+  //
+  //     _clientSocket = await Socket.connect(
+  //       hostIP,
+  //       port,
+  //       timeout: const Duration(seconds: 5),
+  //     );
+  //
+  //     Logger.log("🔗 Connected to host: $hostIP");
+  //     _onClientConnected?.call;
+  //     _handleIncomingData(_clientSocket!);
+  //   } catch (e) {
+  //     Logger.log("❌ Failed to connect to host: $e");
+  //     _onError?.call(e);
+  //     rethrow;
+  //   }
+  // }
 
+  Future<void> connectToHost(String hostIp, {int port = tcpPort}) async {
+    try {
+      Logger.log("🔌 Attempting to connect to $hostIp:$port...");
       _clientSocket = await Socket.connect(
-        hostIP,
+        hostIp,
         port,
         timeout: const Duration(seconds: 5),
       );
 
-      Logger.log("🔗 Connected to host: $hostIP");
-      _onClientConnected?.call;
+      _hostIP = hostIp;
+      Logger.log("✅ Connected to $hostIp");
+      _onClientConnected?.call(hostIp);
+      _connectionController.add('connected');
       _handleIncomingData(_clientSocket!);
     } catch (e) {
-      Logger.log("❌ Failed to connect to host: $e");
+      Logger.log("❌ Connection error: $e");
       _onError?.call(e);
-      rethrow;
+      _connectionController.add('connect_failed');
     }
   }
+
 
   // ---------------------------------------------------------------------------
   // Messaging (TCP)
@@ -276,9 +354,92 @@ class SocketService {
     );
   }
 
+
+
+
+
+
+// ---------------------------------------------------------------------------
+// Discovery (UDP Broadcast)
+// ---------------------------------------------------------------------------
+
+  void startDiscovery() async {
+    try {
+      // Ensure UDP is running
+      _udpSocket ??= await RawDatagramSocket.bind(InternetAddress.anyIPv4, udpPort);
+      _udpSocket!.broadcastEnabled = true;
+
+      Logger.log("📡 Discovery started on UDP port $udpPort");
+
+      // Listen for other peers' broadcasts
+      _udpSocket!.listen((event) {
+        if (event == RawSocketEvent.read) {
+          final dg = _udpSocket!.receive();
+          if (dg == null) return;
+          try {
+            final msg = jsonDecode(utf8.decode(dg.data));
+            if (msg["type"] == "discovery") {
+              final senderIp = msg["ip"];
+              if (senderIp != hostIP) {
+                _discoveredPeersController.add({
+                  "ip": senderIp,
+                  "name": msg["name"] ?? "Unknown",
+                });
+              }
+            }
+          } catch (_) {}
+        }
+      });
+
+      // Broadcast our presence every 3 seconds
+      _discoveryTimer = Timer.periodic(const Duration(seconds: 3), (_) async{
+        final localIp = await _getLocalIp(); // Await result here
+        final payload = jsonEncode({
+          "type": "discovery",
+          "name": deviceName,
+          "ip": localIp ?? "0.0.0.0",
+          "time": DateTime.now().toIso8601String(),
+        });
+
+        _udpSocket!.send(
+          utf8.encode(payload),
+          InternetAddress("255.255.255.255"), // broadcast to all on LAN
+          udpPort,
+        );
+      });
+    } catch (e) {
+      Logger.log("❌ Discovery error: $e");
+    }
+  }
+
+  void stopDiscovery() {
+    _discoveryTimer?.cancel();
+    _discoveryTimer = null;
+    Logger.log("🛑 Discovery stopped.");
+  }
+
+// Helper to get local IP (optional improvement)
+  Future<String?> _getLocalIp() async {
+    final interfaces = NetworkInterface.list(type: InternetAddressType.IPv4);
+    for (final iface in await interfaces) {
+      for (final addr in iface.addresses) {
+        if (!addr.isLoopback) return addr.address;
+      }
+    }
+    return null;
+  }
+
+
   // ---------------------------------------------------------------------------
   // Teardown
   // ---------------------------------------------------------------------------
+  void disconnectConnection() async {
+    await disconnect();
+    _connectionController.add('disconnected');
+    Logger.log("🔌 Disconnected from peer.");
+  }
+
+
 
   static Future<void> disconnect() async {
     try {
@@ -318,10 +479,14 @@ class SocketService {
       await _server?.close();
       _server = null;
       _onMessageHandler = null;
-      Logger.log("SocketService fully disposed.");
+      _onDisconnected = null;
+      _onPeerConnected = null;
+      _onPeerDisconnected = null;
+      _onError = null;
+
+      Logger.log("🧹 SocketService disposed safely.");
     } catch (e) {
-      Logger.log("Error disposing SocketService: $e");
-      _onError?.call(e);
+      Logger.log("❌ Error disposing SocketService: $e");
     }
   }
 }

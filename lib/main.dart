@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:near_link/ui/screens/splash/splash_view.dart';
-import 'package:stacked_services/stacked_services.dart';
-import 'app/app.router.dart';
 import 'core/constants/light_theme.dart';
 import 'logic/managers/connection_manager.dart';
 

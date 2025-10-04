@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:stacked/stacked.dart';
+
 import 'chat_viewmodel.dart';
 
 class ChatView extends StatelessWidget {
-  final String? peerIp;
-  const ChatView({super.key, this.peerIp});
+  final String peerIp;
+  const ChatView({super.key, required this.peerIp});
 
   @override
   Widget build(BuildContext context) {
@@ -13,19 +14,20 @@ class ChatView extends StatelessWidget {
     return ViewModelBuilder<ChatViewModel>.reactive(
       viewModelBuilder: () => ChatViewModel(),
       onViewModelReady: (model) {
-        if (peerIp != null) model.connectToPeer(peerIp!);
+        model.connectToPeer(peerIp);
       },
       builder: (context, model, child) => Scaffold(
         appBar: AppBar(
+          leading: IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: () {
+              model.closeConnection();
+              Navigator.of(context).pop();
+            },
+          ),
           title: Text(model.isConnected
-              ? "Chat with ${peerIp ?? 'Peer'}"
+              ? "Chat with ${peerIp}"
               : "Connecting..."),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.close),
-              onPressed: model.closeConnection,
-            )
-          ],
         ),
         body: Column(
           children: [
