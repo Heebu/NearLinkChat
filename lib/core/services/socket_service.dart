@@ -8,6 +8,7 @@ typedef ConnectionHandler = void Function(String peerAddress);
 typedef ErrorHandler = void Function(Object error);
 typedef OnMessageHandler = void Function(Map<String, dynamic> msg);
 typedef SocketEventHandler = void Function();
+typedef DisconnectHandler = void Function();
 
 /// Socket service for LAN-based peer-to-peer chat and signaling.
 /// Supports text, signaling, and UDP voice streaming.
@@ -20,9 +21,8 @@ class SocketService {
   static ConnectionHandler? _onPeerConnected;
   static ConnectionHandler? _onPeerDisconnected;
   static ErrorHandler? _onError;
-  static SocketEventHandler? _onConnect;
-  static SocketEventHandler? _onDisconnect;
-
+  static DisconnectHandler? _onDisconnected;
+  static ConnectionHandler? _onClientConnected;
   static ServerSocket? _server;
   static Socket? _clientSocket;
   static final List<Socket> _clients = [];
@@ -85,7 +85,7 @@ class SocketService {
         _handleIncomingData(client);
       });
 
-      _onConnect?.call();
+      _onClientConnected?.call;
     } catch (e) {
       Logger.log("❌ Server start error: $e");
       _onError?.call(e);
@@ -99,15 +99,29 @@ class SocketService {
   }
 
   /// Register callback for disconnect event
-  static void setOnDisconnectHandler(SocketEventHandler handler) {
-    _onDisconnect = handler;
+  static void setOnDisconnectHandler(DisconnectHandler  handler) {
+    _onDisconnected = handler;
     Logger.log("✅ SocketService disconnect handler registered.");
   }
 
   /// Register callback for connect event
-  static void setOnConnectHandler(SocketEventHandler handler) {
-    _onConnect = handler;
+  static void setOnConnectHandler(ConnectionHandler  handler) {
+    _onClientConnected  = handler;
     Logger.log("✅ SocketService connect handler registered.");
+  }
+
+
+  /// Returns true if socket server is running or connected
+  static bool get isActive => isHost || isConnected;
+
+  static Future<void> safeShutdown() async {
+    try {
+      await stopServer();
+      await disconnect();
+      Logger.log("🧹 Safe shutdown complete.");
+    } catch (e) {
+      Logger.log("❌ Safe shutdown error: $e");
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -132,7 +146,7 @@ class SocketService {
       );
 
       Logger.log("🔗 Connected to host: $hostIP");
-      _onConnect?.call();
+      _onClientConnected?.call;
       _handleIncomingData(_clientSocket!);
     } catch (e) {
       Logger.log("❌ Failed to connect to host: $e");
@@ -277,7 +291,7 @@ class SocketService {
       _clients.clear();
 
       Logger.log("🛑 All TCP connections closed.");
-      _onDisconnect?.call();
+      _onDisconnected?.call();
     } catch (e) {
       Logger.log("❌ Disconnect error: $e");
       _onError?.call(e);

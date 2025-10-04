@@ -18,8 +18,7 @@ class HomeView extends StackedView<HomeViewModel> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '',
-              // viewModel.connectionStatus,
+              viewModel.connectionStatus,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 18,
@@ -33,7 +32,7 @@ class HomeView extends StackedView<HomeViewModel> {
               icon: const Icon(Icons.wifi_tethering),
               label: const Text("Start Hosting"),
               onPressed: (){
-              //   viewModel.isHosting ? null : viewModel.startHosting,
+              viewModel.isHosting ? null : viewModel.startHosting;
               }
             ),
             const SizedBox(height: 10),
@@ -67,7 +66,7 @@ class HomeView extends StackedView<HomeViewModel> {
                   ),
                 );
                 if (ip != null && ip.isNotEmpty) {
-                  // viewModel.connectToPeer(ip);
+                  viewModel.connectToPeer(ip);
                 }
               },
             ),

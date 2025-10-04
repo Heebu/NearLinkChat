@@ -1,84 +1,94 @@
-import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:stacked/stacked.dart';
-import '../../../core/services/socket_service.dart';
-import '../../../data/models/message_model.dart';
-import '../../../data/models/user_model.dart';
 
+import '../../../logic/managers/connection_manager.dart';
+import '../../../core/utils/logger.dart';
 
 class HomeViewModel extends BaseViewModel {
-  final SocketService _socketService = SocketService();
-
   bool _isConnected = false;
+  bool _isHosting = false;
+  String _connectionStatus = 'Not connected';
+
   bool get isConnected => _isConnected;
+  bool get isHosting => _isHosting;
+  String get connectionStatus => _connectionStatus;
 
-  List<UserModel> _connectedUsers = [];
-  List<UserModel> get connectedUsers => _connectedUsers;
-
-  List<MessageModel> _messages = [];
-  List<MessageModel> get messages => _messages;
-
-  Future<void> initSocket() async {
-    setBusy(true);
-    try {
-      await SocketService.startUDP();
-
-      SocketService.setOnMessageHandler(_onSocketMessage);
-      SocketService.setOnDisconnectHandler(_onDisconnected);
-
-      _isConnected = true;
-      notifyListeners();
-    } catch (e) {
-      print('Socket connection error: $e');
-    }
-    setBusy(false);
+  HomeViewModel() {
+    _initialize();
   }
 
-  void _onSocketMessage(dynamic data) {
-    try {
-      final decoded = jsonDecode(data);
+  /// Initialize connection manager and listen to updates
+  Future<void> _initialize() async {
+    Logger.log("HomeViewModel: Initializing...");
+    await ConnectionManager.initialize();
 
-      switch (decoded['type']) {
-        case 'users':
-          _connectedUsers = (decoded['data'] as List)
-              .map((u) => UserModel.fromJson(u))
-              .toList();
-          break;
-
-        case 'message':
-          _messages.add(MessageModel.fromJson(decoded['data']));
-          break;
-
-        case 'update':
-        // Optional updates — e.g., status, typing, etc.
-          break;
-      }
-
+    ConnectionManager.onStatusChanged = (status) {
+      _connectionStatus = status;
       notifyListeners();
-    } catch (e) {
-      print('Error handling socket message: $e');
-    }
-  }
-
-  void sendMessage(String message, {String? to}) {
-    final payload = {
-      'type': 'message',
-      'data': {
-        'content': message,
-        'to': to,
-        'timestamp': DateTime.now().toIso8601String(),
-      },
     };
-    SocketService.sendMessage(payload);
+
+    ConnectionManager.onMessageReceived = (msg) {
+      Logger.log("Message received at HomeViewModel: $msg");
+      // you can handle signaling or simple messages here
+    };
+
+    await ConnectionManager.detectMode();
+    _updateStatus();
   }
 
-  void _onDisconnected() {
-    _isConnected = false;
+  void _updateStatus() {
+    _isConnected = ConnectionManager.currentMode != ConnectionMode.none;
+    _isHosting = ConnectionManager.isHosting;
     notifyListeners();
   }
 
-  @override
-  void dispose() {
-    SocketService.disconnect();
-    super.dispose();
+  /// Start hosting a socket server
+  Future<void> startHosting() async {
+    setBusy(true);
+    try {
+      await ConnectionManager.startServer();
+      _connectionStatus = "Hosting session...";
+      _isHosting = true;
+      _isConnected = true;
+    } catch (e) {
+      Logger.log("Error starting host: $e");
+      _connectionStatus = "Error: $e";
+    }
+    setBusy(false);
+    notifyListeners();
+  }
+
+  /// Connect to another peer using IP
+  Future<void> connectToPeer(String hostIP) async {
+    setBusy(true);
+    try {
+      await ConnectionManager.connectToServer(hostIP);
+      _connectionStatus = "Connected to $hostIP";
+      _isConnected = true;
+    } catch (e) {
+      Logger.log("Error connecting to peer: $e");
+      _connectionStatus = "Error: $e";
+    }
+    setBusy(false);
+    notifyListeners();
+  }
+
+  /// Navigate to chat screen
+  void goToChat(BuildContext context) {
+    Navigator.of(context).pushNamed('/chat');
+  }
+
+  /// Navigate to voice call screen
+  void startVoiceCall(BuildContext context) {
+    Navigator.of(context).pushNamed('/voiceCall');
+  }
+
+  /// Disconnect
+  Future<void> disconnect() async {
+    await ConnectionManager.disconnect();
+    _connectionStatus = "Disconnected";
+    _isConnected = false;
+    _isHosting = false;
+    notifyListeners();
   }
 }
