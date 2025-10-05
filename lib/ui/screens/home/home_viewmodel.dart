@@ -110,9 +110,7 @@ class HomeViewModel extends BaseViewModel {
   }
 
   Future<void> connectToPeer(context, String hostIp) async {
-   // if(_isConnected || _isHosting)
-
-   if(true){
+   if(_isConnected || _isHosting) {
      _connectionStatus = "Checking network reachability...";
      notifyListeners();
 
@@ -159,8 +157,7 @@ class HomeViewModel extends BaseViewModel {
     try {
       final socket = await Socket.connect(
         hostIp,
-        5050,
-        // SocketService.tcpPort,
+        SocketService.tcpPort,
         timeout: const Duration(seconds: 2),
       );
       socket.destroy();

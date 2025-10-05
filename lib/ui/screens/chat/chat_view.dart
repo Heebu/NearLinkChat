@@ -50,7 +50,7 @@ class ChatView extends StatelessWidget {
                     itemCount: messages.length,
                     itemBuilder: (context, index) {
                       final msg = messages[index];
-                      final isMe = msg.senderId == "me";
+                      final isMe = msg.senderId == model.localIp;
 
                       return Align(
                         alignment: isMe

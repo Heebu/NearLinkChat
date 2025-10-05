@@ -49,7 +49,10 @@ class _SplashViewState extends State<SplashView> {
         ),
         actions: [
           TextButton(
-            onPressed: () => _initApp(),
+            onPressed: () {
+              Navigator.pop(context);
+              _initApp();
+            },
             child: const Text('Retry'),
           ),
         ],

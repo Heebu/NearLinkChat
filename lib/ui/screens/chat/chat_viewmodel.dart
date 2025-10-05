@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:stacked/stacked.dart';
 import '../../../data/models/message_model.dart';
@@ -8,7 +9,8 @@ import '/core/utils/logger.dart';
 class ChatViewModel extends BaseViewModel {
   bool _isConnected = false;
   bool get isConnected => _isConnected;
-
+  String _localIp = "Fetching IP...";
+  String get localIp => _localIp;
   late String _peerIp;
 
   final _messageStream = StreamController<MessageModel>.broadcast();
@@ -20,12 +22,30 @@ class ChatViewModel extends BaseViewModel {
   }
 
 
+  Future<void> _fetchLocalIp() async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      if (interfaces.isNotEmpty && interfaces.first.addresses.isNotEmpty) {
+        _localIp = interfaces.first.addresses.first.address;
+      } else {
+        _localIp = "Unknown IP";
+      }
+    } catch (e) {
+      _localIp = "Error: $e";
+    }
+    notifyListeners();
+  }
+
   // ---------------------------------------------------------
   // Connection Setup
   // ---------------------------------------------------------
   Future<void> connectToPeer(String peerIp) async {
     _peerIp = peerIp;
     Logger.log("Attempting connection to $_peerIp...");
+    _fetchLocalIp();
 
     // Register handlers
     SocketService.setOnMessageHandler(_onMessageReceived);
@@ -59,12 +79,14 @@ class ChatViewModel extends BaseViewModel {
       'text': text,
       'timestamp': DateTime.now().toIso8601String(),
     };
+    MessageModel messageModel = MessageModel(
+        senderId: _localIp, senderName: _localIp, content: text, timestamp: DateTime.now());
 
-    _messageStream.add(MessageModel.fromJson(message));
+    _messageStream.add(messageModel);
     notifyListeners();
 
     SocketService.sendMessage({
-      'sender': 'peer',
+      'sender': _localIp,
       'text': text,
     });
 
