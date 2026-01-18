@@ -34,9 +34,7 @@ class ChatView extends StatelessWidget {
                 stream: model.messages,
                 builder: (context, snapshot) {
                   if (!snapshot.hasData) {
-                    return const Center(
-                      child: Text("No messages yet."),
-                    );
+                    return const Center(child: Text("No messages yet."));
                   }
 
                   // We'll buffer messages locally for display
@@ -58,7 +56,9 @@ class ChatView extends StatelessWidget {
                             : Alignment.centerLeft,
                         child: Container(
                           margin: const EdgeInsets.symmetric(
-                              vertical: 4, horizontal: 8),
+                            vertical: 4,
+                            horizontal: 8,
+                          ),
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
                             color: isMe
@@ -69,8 +69,10 @@ class ChatView extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(msg.content,
-                                  style: const TextStyle(fontSize: 15)),
+                              Text(
+                                msg.content,
+                                style: const TextStyle(fontSize: 15),
+                              ),
                               const SizedBox(height: 4),
                               Text(
                                 _formatTime(msg.timestamp),
@@ -91,7 +93,9 @@ class ChatView extends StatelessWidget {
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                    horizontal: 8.0, vertical: 6.0),
+                  horizontal: 8.0,
+                  vertical: 6.0,
+                ),
                 child: Row(
                   children: [
                     Expanded(
@@ -101,8 +105,9 @@ class ChatView extends StatelessWidget {
                           hintText: "Type a message...",
                           filled: true,
                           fillColor: Colors.grey.shade100,
-                          contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 12),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                          ),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(20),
                             borderSide: BorderSide.none,
@@ -112,6 +117,17 @@ class ChatView extends StatelessWidget {
                           _sendMessage(model, messageController);
                         },
                       ),
+                    ),
+
+                    IconButton(
+                      icon: const Icon(Icons.attach_file),
+                      onPressed: () {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text("File sharing coming soon!"),
+                          ),
+                        );
+                      },
                     ),
                     IconButton(
                       icon: const Icon(Icons.send),
@@ -123,7 +139,7 @@ class ChatView extends StatelessWidget {
                   ],
                 ),
               ),
-            )
+            ),
           ],
         ),
       ),

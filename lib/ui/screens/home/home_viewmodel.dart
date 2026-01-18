@@ -6,9 +6,11 @@ import 'package:stacked/stacked.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/services/socket_service.dart'; // for Clipboard
+import '../../../data/sources/local_data-source.dart';
 
 class HomeViewModel extends BaseViewModel {
   final SocketService _socketService = SocketService();
+  bool hasCheckedProfile = false;
 
   bool _isConnected = false;
   bool get isConnected => _isConnected;
@@ -27,6 +29,43 @@ class HomeViewModel extends BaseViewModel {
   HomeViewModel() {
     _fetchLocalIp();
     _listenToSocketEvents();
+  }
+
+  Future<void> init(BuildContext context) async {
+    final LocalDataSource dataSource = LocalDataSource();
+    final name = await dataSource.getUserName();
+    if (name == null || name.isEmpty) {
+      if (!context.mounted) return;
+      _showNameDialog(context);
+    }
+  }
+
+  Future<void> _showNameDialog(BuildContext context) async {
+    final controller = TextEditingController();
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Enter Your Name'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(hintText: "Display Name"),
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () async {
+              final name = controller.text.trim();
+              if (name.isNotEmpty) {
+                await LocalDataSource().saveUserName(name);
+                await _socketService.loadProfile(); // Refresh socket
+                Navigator.pop(context);
+              }
+            },
+            child: const Text("Save"),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _fetchLocalIp() async {

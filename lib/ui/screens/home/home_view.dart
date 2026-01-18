@@ -8,11 +8,17 @@ class HomeView extends StackedView<HomeViewModel> {
 
   @override
   Widget builder(BuildContext context, HomeViewModel viewModel, Widget? child) {
+    // Check for user name on load
+    if (!viewModel.hasCheckedProfile) {
+      viewModel.hasCheckedProfile = true;
+      // Post frame to avoid during build
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        viewModel.init(context);
+      });
+    }
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text("NearLink"),
-        centerTitle: true,
-      ),
+      appBar: AppBar(title: const Text("NearLink"), centerTitle: true),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -53,8 +59,9 @@ class HomeView extends StackedView<HomeViewModel> {
             ElevatedButton.icon(
               icon: const Icon(Icons.wifi_tethering),
               label: const Text("Start Hosting"),
-              onPressed:
-              viewModel.isHosting ? null : () => viewModel.startHosting(),
+              onPressed: viewModel.isHosting
+                  ? null
+                  : () => viewModel.startHosting(),
             ),
             const SizedBox(height: 10),
 
@@ -65,56 +72,55 @@ class HomeView extends StackedView<HomeViewModel> {
               onPressed: viewModel.isConnected
                   ? null
                   : () async {
-                final controller = TextEditingController();
-                final ip = await showDialog<String>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: const Text("Connect to Peer"),
-                    content: TextField(
-                      controller: controller,
-                      decoration: const InputDecoration(
-                        labelText: "Enter Host IP Address",
-                      ),
-                      keyboardType: TextInputType.number,
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        child: const Text("Cancel"),
-                      ),
-                      ElevatedButton(
-                        onPressed: () =>
-                            Navigator.pop(ctx, controller.text.trim()),
-                        child: const Text("Connect"),
-                      ),
-                    ],
-                  ),
-                );
-                if (ip != null && ip.isNotEmpty) {
-                  viewModel.connectToPeer(context, ip);
-                }
-              },
+                      final controller = TextEditingController();
+                      final ip = await showDialog<String>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text("Connect to Peer"),
+                          content: TextField(
+                            controller: controller,
+                            decoration: const InputDecoration(
+                              labelText: "Enter Host IP Address",
+                            ),
+                            keyboardType: TextInputType.number,
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text("Cancel"),
+                            ),
+                            ElevatedButton(
+                              onPressed: () =>
+                                  Navigator.pop(ctx, controller.text.trim()),
+                              child: const Text("Connect"),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ip != null && ip.isNotEmpty) {
+                        viewModel.connectToPeer(context, ip);
+                      }
+                    },
             ),
             const SizedBox(height: 20),
-          if(!viewModel.isConnected) ElevatedButton.icon(
-              icon: const Icon(Icons.wifi_tethering),
-              label: const Text("Scan Nearby Devices"),
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const DiscoveryView()),
-                );
-              },
-            ),
-
+            if (!viewModel.isConnected)
+              ElevatedButton.icon(
+                icon: const Icon(Icons.wifi_tethering),
+                label: const Text("Scan Nearby Devices"),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const DiscoveryView()),
+                  );
+                },
+              ),
 
             // Navigation options
             if (viewModel.isConnected) ...[
               ElevatedButton.icon(
                 icon: const Icon(Icons.chat),
                 label: const Text("Go to Chat"),
-                onPressed: () =>
-                    viewModel.goToChat(context, "192.168.0.103"),
+                onPressed: () => viewModel.goToChat(context, "192.168.0.103"),
               ),
               const SizedBox(height: 10),
               ElevatedButton.icon(
@@ -130,8 +136,7 @@ class HomeView extends StackedView<HomeViewModel> {
                 label: const Text("Disconnect"),
                 onPressed: viewModel.disconnect,
               ),
-            ]
-
+            ],
           ],
         ),
       ),
@@ -140,4 +145,9 @@ class HomeView extends StackedView<HomeViewModel> {
 
   @override
   HomeViewModel viewModelBuilder(BuildContext context) => HomeViewModel();
+
+  @override
+  void onViewModelReady(HomeViewModel viewModel) {
+    super.onViewModelReady(viewModel);
+  }
 }

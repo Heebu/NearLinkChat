@@ -6,8 +6,8 @@ import 'package:near_link/ui/screens/chat/chat_viewmodel.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../../data/models/message_model.dart';
 import '../../ui/screens/call/incoming_call.dart';
+import '../../data/sources/local_data-source.dart';
 import '/core/utils/logger.dart';
-import 'dart:math';
 
 typedef MessageHandler = void Function(Map<String, dynamic> message);
 typedef ConnectionHandler = void Function(String peerAddress);
@@ -37,8 +37,10 @@ class SocketService {
   void Function()? onCallReceived;
   void Function()? onCallAccepted;
   void Function()? onCallEnded;
-  final _discoveredPeersController = StreamController<Map<String, String>>.broadcast();
-  Stream<Map<String, String>> get discoveredPeersStream => _discoveredPeersController.stream;
+  final _discoveredPeersController =
+      StreamController<Map<String, String>>.broadcast();
+  Stream<Map<String, String>> get discoveredPeersStream =>
+      _discoveredPeersController.stream;
   static final SocketService _instance = SocketService._internal();
   factory SocketService() => _instance;
   SocketService._internal();
@@ -46,16 +48,23 @@ class SocketService {
   bool _initialized = false;
   final _viewModel = ChatViewModel();
 
-  final FlutterLocalNotificationsPlugin _notifications = FlutterLocalNotificationsPlugin();
+  final FlutterLocalNotificationsPlugin _notifications =
+      FlutterLocalNotificationsPlugin();
 
   Timer? _discoveryTimer;
   String deviceName = "Unknown Device";
 
+  Future<void> loadProfile() async {
+    final LocalDataSource dataSource = LocalDataSource();
+    final name = await dataSource.getUserName();
+    if (name != null && name.isNotEmpty) {
+      deviceName = name;
+      Logger.log("👤 Loaded profile name: $deviceName");
+    }
+  }
+
   void sendCallRequest(String peerIp) {
-    sendMessage({
-      'type': 'call_request',
-      'to': peerIp,
-    });
+    sendMessage({'type': 'call_request', 'to': peerIp});
   }
 
   void acceptCall() {
@@ -71,8 +80,6 @@ class SocketService {
     sendMessage({'type': 'call_end'});
     onCallEnded?.call();
   }
-
-
 
   static String? _hostIP;
 
@@ -109,7 +116,7 @@ class SocketService {
     final buffer = StringBuffer();
 
     client.listen(
-          (data) {
+      (data) {
         buffer.write(utf8.decode(data));
 
         // Handle multi-packet messages separated by '\n'
@@ -158,7 +165,6 @@ class SocketService {
     );
   }
 
-
   // ---------------------------------------------------------------------------
   // Server Mode
   // ---------------------------------------------------------------------------
@@ -184,8 +190,6 @@ class SocketService {
     }
   }
 
-
-
   /// Register callback for incoming messages
   static void setOnMessageHandler(OnMessageHandler handler) {
     _onMessageHandler = handler;
@@ -193,17 +197,16 @@ class SocketService {
   }
 
   /// Register callback for disconnect event
-  static void setOnDisconnectHandler(DisconnectHandler  handler) {
+  static void setOnDisconnectHandler(DisconnectHandler handler) {
     _onDisconnected = handler;
     Logger.log("✅ SocketService disconnect handler registered.");
   }
 
   /// Register callback for connect event
-  static void setOnConnectHandler(ConnectionHandler  handler) {
-    _onClientConnected  = handler;
+  static void setOnConnectHandler(ConnectionHandler handler) {
+    _onClientConnected = handler;
     Logger.log("✅ SocketService connect handler registered.");
   }
-
 
   /// Returns true if socket server is running or connected
   static bool get isActive => isHost || isConnected;
@@ -221,7 +224,6 @@ class SocketService {
   // ---------------------------------------------------------------------------
   // Client Mode
   // ---------------------------------------------------------------------------
-
 
   Future<void> connectToHost(String hostIp, {int port = tcpPort}) async {
     try {
@@ -243,7 +245,6 @@ class SocketService {
       _connectionController.add('connect_failed');
     }
   }
-
 
   // ---------------------------------------------------------------------------
   // Messaging (TCP)
@@ -286,7 +287,10 @@ class SocketService {
 
   static Future<void> startUDP() async {
     try {
-      _udpSocket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, udpPort);
+      _udpSocket = await RawDatagramSocket.bind(
+        InternetAddress.anyIPv4,
+        udpPort,
+      );
       Logger.log("🎧 UDP socket bound on port $udpPort");
 
       _udpSocket!.listen((RawSocketEvent event) {
@@ -312,20 +316,17 @@ class SocketService {
   // Internal: Data Handling
   // ---------------------------------------------------------------------------
 
-
-
-
-
-
-
-// ---------------------------------------------------------------------------
-// Discovery (UDP Broadcast)
-// ---------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------
+  // Discovery (UDP Broadcast)
+  // ---------------------------------------------------------------------------
 
   void startDiscovery() async {
     try {
       // Ensure UDP is running
-      _udpSocket ??= await RawDatagramSocket.bind(InternetAddress.anyIPv4, udpPort);
+      _udpSocket ??= await RawDatagramSocket.bind(
+        InternetAddress.anyIPv4,
+        udpPort,
+      );
       _udpSocket!.broadcastEnabled = true;
 
       Logger.log("📡 Discovery started on UDP port $udpPort");
@@ -351,7 +352,7 @@ class SocketService {
       });
 
       // Broadcast our presence every 3 seconds
-      _discoveryTimer = Timer.periodic(const Duration(seconds: 3), (_) async{
+      _discoveryTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
         final localIp = await _getLocalIp(); // Await result here
         final payload = jsonEncode({
           "type": "discovery",
@@ -377,7 +378,7 @@ class SocketService {
     Logger.log("🛑 Discovery stopped.");
   }
 
-// Helper to get local IP (optional improvement)
+  // Helper to get local IP (optional improvement)
   Future<String?> _getLocalIp() async {
     final interfaces = NetworkInterface.list(type: InternetAddressType.IPv4);
     for (final iface in await interfaces) {
@@ -388,7 +389,6 @@ class SocketService {
     return null;
   }
 
-
   // ---------------------------------------------------------------------------
   // Teardown
   // ---------------------------------------------------------------------------
@@ -397,8 +397,6 @@ class SocketService {
     _connectionController.add('disconnected');
     Logger.log("🔌 Disconnected from peer.");
   }
-
-
 
   static Future<void> disconnect() async {
     try {
@@ -418,10 +416,11 @@ class SocketService {
     }
   }
 
-
   Future<void> init() async {
     if (_initialized) return;
     _initialized = true;
+
+    await loadProfile();
 
     // Notification init
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -439,7 +438,7 @@ class SocketService {
     _socket = client;
     print('[SocketService] Connected: ${client.remoteAddress.address}');
     client.listen(
-          (data) => _handleIncomingData(utf8.decode(data)),
+      (data) => _handleIncomingData(utf8.decode(data)),
       onError: (e) => print('[SocketService] Error: $e'),
       onDone: () => print('[SocketService] Disconnected.'),
     );
@@ -458,10 +457,12 @@ class SocketService {
       }
 
       if (type == 'call') {
-        Get.to(() => IncomingCallScreen(
-          callerName: data['from'],
-          callId: data['callId'],
-        ));
+        Get.to(
+          () => IncomingCallScreen(
+            callerName: data['from'],
+            callId: data['callId'],
+          ),
+        );
 
         await _showNotification('Incoming Call', 'From ${data['from']}');
       }
@@ -487,7 +488,6 @@ class SocketService {
       _socket!.write(jsonEncode(data));
     }
   }
-
 
   static Future<void> stopServer() async {
     await disconnect();
