@@ -29,7 +29,6 @@ class HomeViewModel extends BaseViewModel {
     _listenToSocketEvents();
   }
 
-  // --- Get local device IP
   Future<void> _fetchLocalIp() async {
     try {
       final interfaces = await NetworkInterface.list(
@@ -109,48 +108,57 @@ class HomeViewModel extends BaseViewModel {
     return regex.hasMatch(ip);
   }
 
-  Future<void> connectToPeer(context, String hostIp) async {
-   if(_isConnected || _isHosting) {
-     _connectionStatus = "Checking network reachability...";
-     notifyListeners();
+  Future<void> connectToPeer(BuildContext context, String hostIp) async {
+    if (_isConnected || _isHosting) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Already connected or hosting.')),
+      );
+      return;
+    }
 
-     // if(hostIp == _localIp){
-     //   ScaffoldMessenger.of(context).showSnackBar(
-     //     SnackBar(content: Text('You can not use your own IP address')),
-     //   );
-     //   return;
-     // }
+    _connectionStatus = "Checking network reachability...";
+    notifyListeners();
 
-     _isValidIp(hostIp);
-     if (!_isValidIp(hostIp)) {
-       ScaffoldMessenger.of(context).showSnackBar(
-         SnackBar(content: Text('Invalid IP Address: $hostIp')),
-       );
-       return;
-     }
+    if (hostIp == _localIp) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('You can not use your own IP address')),
+      );
+      return;
+    }
 
-     final reachable = await isHostReachable(hostIp);
-     if (!reachable) {
-       ScaffoldMessenger.of(context).showSnackBar(
-         SnackBar(content: Text('Device $hostIp is not reachable.')),
-       );
-       return;
-     }
+    if (!_isValidIp(hostIp)) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Invalid IP Address: $hostIp')));
+      return;
+    }
 
-     _connectionStatus = "Connecting to $hostIp...";
-     notifyListeners();
+    final reachable = await isHostReachable(hostIp);
 
-     try {
-       await _socketService.connectToHost(hostIp);
-       _isConnected = true;
-       _connectionStatus = "Connected to $hostIp";
-     } catch (e) {
-       _isConnected = false;
-       _connectionStatus = "Connection failed: $e";
-     }
-     notifyListeners();
-   }
+    if (!context.mounted) return;
 
+    if (!reachable) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Device $hostIp is not reachable.')),
+      );
+      return;
+    }
+
+    _connectionStatus = "Connecting to $hostIp...";
+    notifyListeners();
+
+    try {
+      await _socketService.connectToHost(hostIp);
+      _isConnected = true;
+      _connectionStatus = "Connected to $hostIp";
+    } catch (e) {
+      _isConnected = false;
+      _connectionStatus = "Connection failed: $e";
+    }
+    notifyListeners();
   }
 
   Future<bool> isHostReachable(String hostIp) async {
@@ -172,7 +180,10 @@ class HomeViewModel extends BaseViewModel {
   }
 
   void goToChat(BuildContext context, String peerIp) {
-Navigator.push(context, MaterialPageRoute(builder: (context) => ChatView(peerIp: peerIp,),));
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => ChatView(peerIp: peerIp)),
+    );
   }
 
   void startVoiceCall(BuildContext context) {
@@ -188,7 +199,6 @@ Navigator.push(context, MaterialPageRoute(builder: (context) => ChatView(peerIp:
     _connectionStatus = "Disconnected.";
     notifyListeners();
   }
-
 
   @override
   void dispose() {

@@ -18,7 +18,6 @@ class ConnectionManager {
   // static Future<void> startVoiceSession();
   // static Future<void> sendVoiceFrame(Uint8List frame);
 
-
   static StatusCallback? onStatusChanged;
   static MessageCallback? onMessageReceived;
 
@@ -29,7 +28,6 @@ class ConnectionManager {
     Logger.log("Initializing ConnectionManager...");
 
     await Future.wait([
-      SocketService.initializeServer(),
       CloudChatService.initialize(),
       WifiP2PService.initialize(),
     ]);
@@ -85,7 +83,6 @@ class ConnectionManager {
     }
   }
 
-
   static Future<void> sendMessage(String message) async {
     final payload = {'type': 'chat', 'text': message};
     if (_currentMode == ConnectionMode.local) {
@@ -96,7 +93,6 @@ class ConnectionManager {
       Logger.log("No active connection to send message.");
     }
   }
-
 
   static Future<void> disconnect() async {
     try {
@@ -119,10 +115,11 @@ class ConnectionManager {
   static Future<bool> _checkInternet() async {
     try {
       final connectivityResult = await Connectivity().checkConnectivity();
-      if (connectivityResult == ConnectivityResult.none) return false;
+      if (connectivityResult.contains(ConnectivityResult.none)) return false;
 
-      final result = await InternetAddress.lookup('google.com')
-          .timeout(const Duration(seconds: 3));
+      final result = await InternetAddress.lookup(
+        'google.com',
+      ).timeout(const Duration(seconds: 3));
       return result.isNotEmpty && result.first.rawAddress.isNotEmpty;
     } catch (e) {
       Logger.log("Internet check failed: $e");
@@ -132,8 +129,20 @@ class ConnectionManager {
 
   static Future<bool> _checkLocalNetwork() async {
     try {
-      bool wifiEnabled = await WiFiForIoTPlugin.isEnabled();
-      if (!wifiEnabled) return false;
+      // Check for generic connectivity first (Emulator often appears as Ethernet)
+      final connectivityResult = await Connectivity().checkConnectivity();
+      if (connectivityResult.contains(ConnectivityResult.wifi) ||
+          connectivityResult.contains(ConnectivityResult.ethernet)) {
+        return true;
+      }
+
+      // Fallback: Check strictly for WiFi if prior check failed but plugin is available
+      try {
+        bool wifiEnabled = await WiFiForIoTPlugin.isEnabled();
+        if (wifiEnabled) return true;
+      } catch (_) {
+        // Plugin might fail on emulator/no-wifi devices, ignore.
+      }
 
       final peersAvailable = await WifiP2PService.hasConnectedPeers();
       if (peersAvailable) return true;

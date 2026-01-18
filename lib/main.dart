@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:near_link/ui/screens/splash/splash_view.dart';
 import 'core/constants/light_theme.dart';
-import 'core/services/socket_service.dart';
+
 import 'logic/managers/connection_manager.dart';
 
-final FlutterLocalNotificationsPlugin notifications = FlutterLocalNotificationsPlugin();
+final FlutterLocalNotificationsPlugin notifications =
+    FlutterLocalNotificationsPlugin();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -13,7 +14,7 @@ void main() async {
   const android = AndroidInitializationSettings('@mipmap/ic_launcher');
   const initSettings = InitializationSettings(android: android);
   await notifications.initialize(initSettings);
-  await SocketService().init();
+
   await ConnectionManager.initialize();
   runApp(const NearLinkApp());
 }

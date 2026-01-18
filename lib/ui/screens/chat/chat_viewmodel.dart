@@ -39,9 +39,6 @@ class ChatViewModel extends BaseViewModel {
     notifyListeners();
   }
 
-  // ---------------------------------------------------------
-  // Connection Setup
-  // ---------------------------------------------------------
   Future<void> connectToPeer(String peerIp) async {
     _peerIp = peerIp;
     Logger.log("Attempting connection to $_peerIp...");
@@ -68,9 +65,6 @@ class ChatViewModel extends BaseViewModel {
     notifyListeners();
   }
 
-  // ---------------------------------------------------------
-  // Messaging
-  // ---------------------------------------------------------
   void sendMessage(String text) {
     if (text.isEmpty || !_isConnected) return;
 
@@ -97,7 +91,6 @@ class ChatViewModel extends BaseViewModel {
     Logger.log("Message received: $msg");
     MessageModel message = MessageModel.fromJson(msg);
     _messageStream.add(message);
-
     notifyListeners();
   }
 
