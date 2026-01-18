@@ -1,11 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:get/get.dart';
-import 'package:near_link/ui/screens/chat/chat_viewmodel.dart';
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_background_service/flutter_background_service.dart';
 import '../../data/models/message_model.dart';
-import '../../ui/screens/call/incoming_call.dart';
 import '../../data/sources/local_data-source.dart';
 import '/core/utils/logger.dart';
 
@@ -41,12 +40,20 @@ class SocketService {
       StreamController<Map<String, String>>.broadcast();
   Stream<Map<String, String>> get discoveredPeersStream =>
       _discoveredPeersController.stream;
+
+  final _messageStreamController = StreamController<MessageModel>.broadcast();
+  Stream<MessageModel> get messageStream => _messageStreamController.stream;
+
+  final _callStreamController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  Stream<Map<String, dynamic>> get callStream => _callStreamController.stream;
+
   static final SocketService _instance = SocketService._internal();
   factory SocketService() => _instance;
   SocketService._internal();
   Socket? _socket;
   bool _initialized = false;
-  final _viewModel = ChatViewModel();
+  // removed _viewModel
 
   final FlutterLocalNotificationsPlugin _notifications =
       FlutterLocalNotificationsPlugin();
@@ -130,6 +137,22 @@ class SocketService {
               final msg = jsonDecode(raw);
               if (msg is Map<String, dynamic>) {
                 _onMessageHandler?.call(msg);
+
+                if (_instance._isServiceMode) {
+                  if (msg['type'] == 'message') {
+                    FlutterBackgroundService().invoke('incoming_message', msg);
+                    _instance._showNotification(
+                      msg['senderName'] ?? 'Unknown',
+                      msg['content'] ?? 'New Message',
+                    );
+                  } else if (msg['type'] == 'call') {
+                    FlutterBackgroundService().invoke('incoming_call', msg);
+                    _instance._showNotification(
+                      'Incoming Call',
+                      'From ${msg['from'] ?? 'Unknown'}',
+                    );
+                  }
+                }
               } else {
                 _onMessageHandler?.call({'type': 'raw', 'data': raw});
               }
@@ -170,6 +193,12 @@ class SocketService {
   // ---------------------------------------------------------------------------
 
   Future<void> startServer() async {
+    if (!_isServiceMode) {
+      // In UI Mode, server logic runs in background.
+      _connectionController.add('host_started');
+      return;
+    }
+
     try {
       _server = await ServerSocket.bind(InternetAddress.anyIPv4, tcpPort);
       Logger.log("📡 Server started at ${_server!.address.address}:$tcpPort");
@@ -226,6 +255,14 @@ class SocketService {
   // ---------------------------------------------------------------------------
 
   Future<void> connectToHost(String hostIp, {int port = tcpPort}) async {
+    if (!_isServiceMode) {
+      FlutterBackgroundService().invoke('connect_to_host', {
+        'ip': hostIp,
+        'port': port,
+      });
+      return;
+    }
+
     try {
       Logger.log("🔌 Attempting to connect to $hostIp:$port...");
       _clientSocket = await Socket.connect(
@@ -251,6 +288,11 @@ class SocketService {
   // ---------------------------------------------------------------------------
 
   static Future<void> sendMessage(Map<String, dynamic> payload) async {
+    if (!_instance._isServiceMode) {
+      FlutterBackgroundService().invoke('send_message', payload);
+      return;
+    }
+
     final data = jsonEncode(payload) + "\n";
     try {
       if (isHost) {
@@ -321,6 +363,11 @@ class SocketService {
   // ---------------------------------------------------------------------------
 
   void startDiscovery() async {
+    if (!_instance._isServiceMode) {
+      FlutterBackgroundService().invoke('start_discovery');
+      return;
+    }
+
     try {
       // Ensure UDP is running
       _udpSocket ??= await RawDatagramSocket.bind(
@@ -341,10 +388,12 @@ class SocketService {
             if (msg["type"] == "discovery") {
               final senderIp = msg["ip"];
               if (senderIp != hostIP) {
-                _discoveredPeersController.add({
-                  "ip": senderIp,
-                  "name": msg["name"] ?? "Unknown",
-                });
+                final peer = {"ip": senderIp, "name": msg["name"] ?? "Unknown"};
+                // If service mode, broadcast to UI
+                if (_instance._isServiceMode) {
+                  FlutterBackgroundService().invoke('discovery_update', peer);
+                }
+                _discoveredPeersController.add(Map<String, String>.from(peer));
               }
             }
           } catch (_) {}
@@ -373,6 +422,11 @@ class SocketService {
   }
 
   void stopDiscovery() {
+    if (!_instance._isServiceMode) {
+      FlutterBackgroundService().invoke('stop_discovery');
+      return;
+    }
+
     _discoveryTimer?.cancel();
     _discoveryTimer = null;
     Logger.log("🛑 Discovery stopped.");
@@ -416,58 +470,55 @@ class SocketService {
     }
   }
 
-  Future<void> init() async {
+  bool _isServiceMode = false;
+
+  Future<void> init({bool isServiceMode = false}) async {
     if (_initialized) return;
     _initialized = true;
+    _isServiceMode = isServiceMode;
 
-    await loadProfile();
+    if (_isServiceMode) {
+      // BACKGROUND MODE
+      await loadProfile();
 
-    // Notification init
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const initSettings = InitializationSettings(android: android);
-    await _notifications.initialize(initSettings);
+      // Notifications
+      const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const initSettings = InitializationSettings(android: android);
+      await _notifications.initialize(initSettings);
 
-    // Start listening server
-    _server = await ServerSocket.bind(InternetAddress.anyIPv4, 5050);
-    _server?.listen(_handleIncomingConnection);
+      // Start Server (Bind Port)
+      await startServer();
 
-    print('[SocketService] Listening on port 5050');
-  }
+      // Setup UI -> Background Listeners
+      final service = FlutterBackgroundService();
+      service.on('send_message').listen((event) {
+        if (event != null) sendMessage(event);
+      });
+      service.on('start_discovery').listen((_) => startDiscovery());
+      service.on('stop_discovery').listen((_) => stopDiscovery());
+    } else {
+      // UI MODE (Proxy)
+      // Listen to Background -> UI Events
+      final service = FlutterBackgroundService();
 
-  void _handleIncomingConnection(Socket client) {
-    _socket = client;
-    print('[SocketService] Connected: ${client.remoteAddress.address}');
-    client.listen(
-      (data) => _handleIncomingData(utf8.decode(data)),
-      onError: (e) => print('[SocketService] Error: $e'),
-      onDone: () => print('[SocketService] Disconnected.'),
-    );
-  }
+      service.on('incoming_message').listen((event) {
+        if (event != null) {
+          final msg = MessageModel.fromJson(event);
+          _messageStreamController.add(msg);
+        }
+      });
 
-  void _handleIncomingData(String raw) async {
-    try {
-      final Map<String, dynamic> data = jsonDecode(raw);
-      final type = data['type'];
+      service.on('incoming_call').listen((event) {
+        if (event != null) {
+          _callStreamController.add(event);
+        }
+      });
 
-      if (type == 'message') {
-        final msg = MessageModel.fromJson(data);
-        _viewModel.handleIncomingMessage(msg);
-
-        await _showNotification(msg.senderName, msg.content);
-      }
-
-      if (type == 'call') {
-        Get.to(
-          () => IncomingCallScreen(
-            callerName: data['from'],
-            callId: data['callId'],
-          ),
-        );
-
-        await _showNotification('Incoming Call', 'From ${data['from']}');
-      }
-    } catch (e) {
-      print('[SocketService] Data error: $e');
+      service.on('discovery_update').listen((event) {
+        if (event != null) {
+          _discoveredPeersController.add(Map<String, String>.from(event));
+        }
+      });
     }
   }
 
