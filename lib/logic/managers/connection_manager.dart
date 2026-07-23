@@ -2,12 +2,13 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:wifi_iot/wifi_iot.dart';
 
-import '../../core/services/cloud_chat_service.dart';
 import '../../core/services/socket_service.dart';
 import '../../core/services/wifi_p2p_service.dart';
+import '../../data/models/message_model.dart';
+import '../../data/sources/local_data-source.dart';
 import '/core/utils/logger.dart';
 
-enum ConnectionMode { online, local, none }
+enum ConnectionMode { local, none }
 
 typedef StatusCallback = void Function(String status);
 typedef MessageCallback = void Function(String message);
@@ -15,8 +16,6 @@ typedef MessageCallback = void Function(String message);
 class ConnectionManager {
   static ConnectionMode _currentMode = ConnectionMode.none;
   static ConnectionMode get currentMode => _currentMode;
-  // static Future<void> startVoiceSession();
-  // static Future<void> sendVoiceFrame(Uint8List frame);
 
   static StatusCallback? onStatusChanged;
   static MessageCallback? onMessageReceived;
@@ -27,10 +26,7 @@ class ConnectionManager {
   static Future<void> initialize() async {
     Logger.log("Initializing ConnectionManager...");
 
-    await Future.wait([
-      CloudChatService.initialize(),
-      WifiP2PService.initialize(),
-    ]);
+    await WifiP2PService.initialize();
 
     Logger.log("ConnectionManager initialized successfully.");
   }
@@ -39,10 +35,7 @@ class ConnectionManager {
   static Future<ConnectionMode> detectMode() async {
     Logger.log("Detecting connection mode...");
 
-    if (await _checkInternet()) {
-      _currentMode = ConnectionMode.online;
-      Logger.log("Mode: ONLINE");
-    } else if (await _checkLocalNetwork()) {
+    if (await _checkLocalNetwork()) {
       _currentMode = ConnectionMode.local;
       Logger.log("Mode: LOCAL");
     } else {
@@ -58,9 +51,6 @@ class ConnectionManager {
 
   static Future<void> startServer() async {
     try {
-      // await SocketService.startServer(onMessage: (msg) {
-      //   onMessageReceived?.call(msg['message']);
-      // });
       await SocketService().startServer();
       _isHosting = true;
       _currentMode = ConnectionMode.local;
@@ -84,11 +74,17 @@ class ConnectionManager {
   }
 
   static Future<void> sendMessage(String message) async {
-    final payload = {'type': 'chat', 'text': message};
     if (_currentMode == ConnectionMode.local) {
+      // Build a proper MessageModel with correct type and keys
+      final localIp = await _getLocalIp();
+      final userName = await LocalDataSource().getUserName() ?? 'Unknown';
+      final payload = MessageModel(
+        senderId: localIp ?? '',
+        senderName: userName,
+        content: message,
+        timestamp: DateTime.now(),
+      ).toJson();
       await SocketService.sendMessage(payload);
-    } else if (_currentMode == ConnectionMode.online) {
-      CloudChatService.sendMessage(message: message);
     } else {
       Logger.log("No active connection to send message.");
     }
@@ -111,21 +107,6 @@ class ConnectionManager {
   static bool get isHosting => _isHosting;
 
   /// --- NETWORK CHECKS ---
-
-  static Future<bool> _checkInternet() async {
-    try {
-      final connectivityResult = await Connectivity().checkConnectivity();
-      if (connectivityResult.contains(ConnectivityResult.none)) return false;
-
-      final result = await InternetAddress.lookup(
-        'google.com',
-      ).timeout(const Duration(seconds: 3));
-      return result.isNotEmpty && result.first.rawAddress.isNotEmpty;
-    } catch (e) {
-      Logger.log("Internet check failed: $e");
-      return false;
-    }
-  }
 
   static Future<bool> _checkLocalNetwork() async {
     try {
@@ -153,6 +134,16 @@ class ConnectionManager {
       Logger.log("Local network check failed: $e");
       return false;
     }
+  }
+
+  static Future<String?> _getLocalIp() async {
+    final interfaces = await NetworkInterface.list(type: InternetAddressType.IPv4);
+    for (final iface in interfaces) {
+      for (final addr in iface.addresses) {
+        if (!addr.isLoopback) return addr.address;
+      }
+    }
+    return null;
   }
 
   static void setMode(ConnectionMode mode) {

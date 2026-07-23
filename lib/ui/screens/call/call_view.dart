@@ -4,16 +4,19 @@ import 'call_viewmodel.dart';
 
 class CallView extends StatelessWidget {
   final String peerIp;
-  const CallView({super.key, required this.peerIp});
+  final bool isIncoming;
+
+  const CallView({super.key, required this.peerIp, this.isIncoming = false});
 
   @override
   Widget build(BuildContext context) {
     return ViewModelBuilder<CallViewModel>.reactive(
       viewModelBuilder: () => CallViewModel(),
       onViewModelReady: (model) {
-        model.initConnection(peerIp);
+        model.initConnection(peerIp, isIncoming: isIncoming);
       },
       builder: (context, model, child) => Scaffold(
+        backgroundColor: Colors.white,
         appBar: AppBar(
           title: Text(
             model.isInCall
@@ -22,7 +25,7 @@ class CallView extends StatelessWidget {
                 ? "Calling $peerIp..."
                 : model.isReceiving
                 ? "Incoming Call"
-                : "Connecting...",
+                : "Initializing...",
           ),
           actions: [
             IconButton(
@@ -51,14 +54,14 @@ class CallView extends StatelessWidget {
           children: [
             const SizedBox(height: 20),
             Text(
-              "In Call with ${model.peerIp ?? 'Peer'}",
-              style: const TextStyle(fontSize: 18),
+              "Connected",
+              style: TextStyle(fontSize: 18, color: Colors.grey[600]),
             ),
             const SizedBox(height: 10),
             Text(
               model.callDuration,
               style: const TextStyle(
-                fontSize: 24,
+                fontSize: 32,
                 fontWeight: FontWeight.bold,
                 color: Colors.black87,
               ),
@@ -69,10 +72,11 @@ class CallView extends StatelessWidget {
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.red,
                 padding:
-                const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
+                const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
               ),
               onPressed: model.endCall,
-              label: const Text("End Call"),
+              label: const Text("End Call", style: TextStyle(fontSize: 18)),
             ),
           ],
         ),
@@ -127,8 +131,10 @@ class CallView extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             const SizedBox(height: 20),
-            Text("Calling ${model.peerIp ?? 'Peer'}...",
+            Text("Calling $peerIp...",
                 style: const TextStyle(fontSize: 18)),
+            const SizedBox(height: 10),
+            Text(model.callStatus, style: TextStyle(color: Colors.grey[500])),
             const SizedBox(height: 30),
             ElevatedButton.icon(
               icon: const Icon(Icons.call_end),
@@ -136,6 +142,7 @@ class CallView extends StatelessWidget {
                 backgroundColor: Colors.red,
                 padding:
                 const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
               ),
               onPressed: model.endCall,
               label: const Text("Cancel"),
@@ -144,7 +151,14 @@ class CallView extends StatelessWidget {
         ),
       );
     } else {
-      return const CircularProgressIndicator();
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const CircularProgressIndicator(),
+          const SizedBox(height: 20),
+          Text(model.callStatus),
+        ],
+      );
     }
   }
 }
@@ -176,7 +190,7 @@ class _AnimatedPulseIconState extends State<_AnimatedPulseIcon>
       vsync: this,
       duration: const Duration(seconds: 2),
     )..repeat(reverse: true);
-    _scale = Tween<double>(begin: 0.9, end: 1.2).animate(
+    _scale = Tween<double>(begin: 0.9, end: 1.1).animate(
       CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
     );
   }
@@ -189,20 +203,20 @@ class _AnimatedPulseIconState extends State<_AnimatedPulseIcon>
 
   @override
   Widget build(BuildContext context) {
-    return ScaleTransition(
-      scale: _scale,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          CircleAvatar(
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        ScaleTransition(
+          scale: _scale,
+          child: CircleAvatar(
             radius: 60,
-            backgroundColor: widget.color.withOpacity(0.2),
+            backgroundColor: widget.color.withOpacity(0.1),
             child: Icon(widget.icon, color: widget.color, size: 60),
           ),
-          const SizedBox(height: 30),
-          widget.child,
-        ],
-      ),
+        ),
+        const SizedBox(height: 30),
+        widget.child,
+      ],
     );
   }
 }

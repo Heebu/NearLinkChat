@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_color.dart';
 import '../../../logic/managers/connection_manager.dart';
-import '../connect/connect_view.dart';
 import '../home/home_view.dart';
 
 class SplashView extends StatefulWidget {
@@ -24,15 +23,10 @@ class _SplashViewState extends State<SplashView> {
 
     if (!mounted) return;
 
-    if (mode == ConnectionMode.online) {
+    if (mode == ConnectionMode.local) {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => const HomeView()),
-      );
-    } else if (mode == ConnectionMode.local) {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const ConnectView()),
       );
     } else {
       _showNoConnectionDialog();

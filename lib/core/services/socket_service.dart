@@ -21,8 +21,11 @@ typedef DisconnectHandler = void Function();
 class SocketService {
   static const int tcpPort = 5050;
   static const int udpPort = 5051;
+  static const int udpDiscoveryPort = 5052; // Separate port for discovery
+
   final _connectionController = StreamController<String>.broadcast();
   Stream<String> get connectionStream => _connectionController.stream;
+
   static OnMessageHandler? _onMessageHandler;
   static ConnectionHandler? _onPeerConnected;
   static ConnectionHandler? _onPeerDisconnected;
@@ -32,10 +35,15 @@ class SocketService {
   static ServerSocket? _server;
   static Socket? _clientSocket;
   static final List<Socket> _clients = [];
+  static final Map<String, String> _connectedPeerNames = {}; // IP -> Name
+
   static RawDatagramSocket? _udpSocket;
+  static RawDatagramSocket? _discoverySocket; // Separate socket for discovery
+
   void Function()? onCallReceived;
   void Function()? onCallAccepted;
   void Function()? onCallEnded;
+
   final _discoveredPeersController =
       StreamController<Map<String, String>>.broadcast();
   Stream<Map<String, String>> get discoveredPeersStream =>
@@ -44,6 +52,9 @@ class SocketService {
   final _messageStreamController = StreamController<MessageModel>.broadcast();
   Stream<MessageModel> get messageStream => _messageStreamController.stream;
 
+  final _rawMessageStreamController = StreamController<Map<String, dynamic>>.broadcast();
+  Stream<Map<String, dynamic>> get rawMessageStream => _rawMessageStreamController.stream;
+
   final _callStreamController =
       StreamController<Map<String, dynamic>>.broadcast();
   Stream<Map<String, dynamic>> get callStream => _callStreamController.stream;
@@ -51,15 +62,20 @@ class SocketService {
   static final SocketService _instance = SocketService._internal();
   factory SocketService() => _instance;
   SocketService._internal();
-  Socket? _socket;
+
   bool _initialized = false;
-  // removed _viewModel
 
   final FlutterLocalNotificationsPlugin _notifications =
       FlutterLocalNotificationsPlugin();
 
   Timer? _discoveryTimer;
   String deviceName = "Unknown Device";
+
+  // UI-side state mirrors (only meaningful in UI mode)
+  bool _uiIsConnected = false;
+  bool _uiIsHost = false;
+  String? _uiLastPeer;
+  String? _cachedLocalIp; // Cached local IP for self-discovery filtering
 
   Future<void> loadProfile() async {
     final LocalDataSource dataSource = LocalDataSource();
@@ -70,12 +86,17 @@ class SocketService {
     }
   }
 
-  void sendCallRequest(String peerIp) {
-    sendMessage({'type': 'call_request', 'to': peerIp});
+  void sendCallRequest(String peerIp) async {
+    final localIp = await _getLocalIp();
+    sendMessage({
+      'type': 'call',
+      'from': localIp ?? 'Unknown',
+      'callId': DateTime.now().millisecondsSinceEpoch.toString(),
+    });
   }
 
   void acceptCall() {
-    sendMessage({'type': 'call_accept'});
+    sendMessage({'type': 'call_accepted'});
     onCallAccepted?.call();
   }
 
@@ -90,14 +111,31 @@ class SocketService {
 
   static String? _hostIP;
 
-  /// Whether this device is acting as the host
-  static bool get isHost => _server != null;
+  /// Whether this device is acting as the host.
+  /// In UI mode, reads from the mirrored state sent by the background service.
+  static bool get isHost {
+    if (!_instance._isServiceMode) return _instance._uiIsHost;
+    return _server != null;
+  }
 
-  /// Whether connected to any peer(s)
-  static bool get isConnected => _clients.isNotEmpty || _clientSocket != null;
+  /// Whether connected to any peer(s).
+  /// In UI mode, reads from the mirrored state sent by the background service.
+  static bool get isConnected {
+    if (!_instance._isServiceMode) return _instance._uiIsConnected;
+    return _clients.isNotEmpty || _clientSocket != null;
+  }
+
+  static String? _lastConnectedPeer;
 
   /// Return current host IP (if known)
   static String? get hostIP => _hostIP;
+
+  /// Returns the last connected peer's IP address.
+  /// In UI mode, reads from the mirrored state sent by the background service.
+  static String? get lastConnectedPeer {
+    if (!_instance._isServiceMode) return _instance._uiLastPeer;
+    return _lastConnectedPeer;
+  }
 
   // ---------------------------------------------------------------------------
   // Initialization
@@ -126,7 +164,6 @@ class SocketService {
       (data) {
         buffer.write(utf8.decode(data));
 
-        // Handle multi-packet messages separated by '\n'
         while (buffer.toString().contains('\n')) {
           final parts = buffer.toString().split('\n');
           for (int i = 0; i < parts.length - 1; i++) {
@@ -136,7 +173,14 @@ class SocketService {
             try {
               final msg = jsonDecode(raw);
               if (msg is Map<String, dynamic>) {
+                // If it's a join message, record the name
+                if (msg['type'] == 'join') {
+                  _connectedPeerNames[addr] = msg['name'] ?? 'Unknown';
+                  _instance._connectionController.add('peer_updated');
+                }
+
                 _onMessageHandler?.call(msg);
+                _instance._rawMessageStreamController.add(msg);
 
                 if (_instance._isServiceMode) {
                   if (msg['type'] == 'message') {
@@ -145,12 +189,19 @@ class SocketService {
                       msg['senderName'] ?? 'Unknown',
                       msg['content'] ?? 'New Message',
                     );
-                  } else if (msg['type'] == 'call') {
+                  } else if (msg['type'] == 'call' || 
+                             msg['type'] == 'call_accepted' ||
+                             msg['type'] == 'offer' || 
+                             msg['type'] == 'answer' || 
+                             msg['type'] == 'candidate' || 
+                             msg['type'] == 'hangup') {
                     FlutterBackgroundService().invoke('incoming_call', msg);
-                    _instance._showNotification(
-                      'Incoming Call',
-                      'From ${msg['from'] ?? 'Unknown'}',
-                    );
+                    if (msg['type'] == 'call') {
+                      _instance._showNotification(
+                        'Incoming Call',
+                        'From ${msg['from'] ?? 'Unknown'}',
+                      );
+                    }
                   }
                 }
               } else {
@@ -161,7 +212,7 @@ class SocketService {
             }
 
             // Re-broadcast to others if host
-            if (isHost) {
+            if (_server != null) {
               for (final other in _clients) {
                 if (other != client) {
                   other.write(raw + "\n");
@@ -179,11 +230,13 @@ class SocketService {
         _clients.remove(client);
         client.destroy();
         _onPeerDisconnected?.call(addr);
+        _instance._broadcastStateUpdate();
       },
       onDone: () {
         Logger.log("🔌 Disconnected: $addr");
         _clients.remove(client);
         _onPeerDisconnected?.call(addr);
+        _instance._broadcastStateUpdate();
       },
     );
   }
@@ -194,29 +247,48 @@ class SocketService {
 
   Future<void> startServer() async {
     if (!_isServiceMode) {
-      // In UI Mode, server logic runs in background.
-      _connectionController.add('host_started');
+      // In UI Mode, delegate to background service
+      FlutterBackgroundService().invoke('start_server');
       return;
     }
 
     try {
+      if (_server != null) {
+        Logger.log("📡 Server already running.");
+        _broadcastStateUpdate();
+        return;
+      }
       _server = await ServerSocket.bind(InternetAddress.anyIPv4, tcpPort);
-      Logger.log("📡 Server started at ${_server!.address.address}:$tcpPort");
-      _hostIP = _server!.address.address;
+      _hostIP = await _getLocalIp(); // Use actual IP, not 0.0.0.0
+      Logger.log("📡 Server started at $_hostIP:$tcpPort");
 
       _server!.listen((client) {
         final addr = client.remoteAddress.address;
         Logger.log("👥 Peer connected: $addr");
+        _lastConnectedPeer = addr;
         _clients.add(client);
         _onPeerConnected?.call(addr);
+        _connectionController.add('connected');
         _handleIncomingData2(client);
+        _broadcastStateUpdate();
       });
 
       _connectionController.add('host_started');
+      _broadcastStateUpdate();
     } catch (e) {
       Logger.log("❌ Server start error: $e");
       _onError?.call(e);
     }
+  }
+
+  /// Broadcast current connection state from background isolate to UI isolate.
+  void _broadcastStateUpdate() {
+    if (!_isServiceMode) return;
+    FlutterBackgroundService().invoke('state_update', {
+      'isHost': _server != null,
+      'isConnected': _clients.isNotEmpty || _clientSocket != null,
+      'lastPeer': _lastConnectedPeer,
+    });
   }
 
   /// Register callback for incoming messages
@@ -272,14 +344,33 @@ class SocketService {
       );
 
       _hostIP = hostIp;
+      _lastConnectedPeer = hostIp;
       Logger.log("✅ Connected to $hostIp");
+      
+      // Send a join message immediately after connecting
+      sendMessage({'type': 'join', 'name': deviceName});
+
       _onClientConnected?.call(hostIp);
       _connectionController.add('connected');
       _handleIncomingData2(_clientSocket!);
+
+      // Notify UI of success
+      FlutterBackgroundService().invoke('connection_result', {
+        'status': 'connected',
+        'ip': hostIp,
+      });
+      _broadcastStateUpdate();
     } catch (e) {
       Logger.log("❌ Connection error: $e");
       _onError?.call(e);
       _connectionController.add('connect_failed');
+
+      // Notify UI of failure
+      FlutterBackgroundService().invoke('connection_result', {
+        'status': 'failed',
+        'ip': hostIp,
+        'error': e.toString(),
+      });
     }
   }
 
@@ -295,7 +386,7 @@ class SocketService {
 
     final data = jsonEncode(payload) + "\n";
     try {
-      if (isHost) {
+      if (_server != null) {
         for (final client in _clients) {
           client.write(data);
         }
@@ -324,7 +415,7 @@ class SocketService {
   }
 
   // ---------------------------------------------------------------------------
-  // Voice Data (UDP)
+  // Voice Data (UDP) — uses udpPort (5051)
   // ---------------------------------------------------------------------------
 
   static Future<void> startUDP() async {
@@ -355,11 +446,7 @@ class SocketService {
   }
 
   // ---------------------------------------------------------------------------
-  // Internal: Data Handling
-  // ---------------------------------------------------------------------------
-
-  // ---------------------------------------------------------------------------
-  // Discovery (UDP Broadcast)
+  // Discovery (UDP Broadcast) — uses separate udpDiscoveryPort (5052)
   // ---------------------------------------------------------------------------
 
   void startDiscovery() async {
@@ -369,27 +456,30 @@ class SocketService {
     }
 
     try {
-      // Ensure UDP is running
-      _udpSocket ??= await RawDatagramSocket.bind(
-        InternetAddress.anyIPv4,
-        udpPort,
-      );
-      _udpSocket!.broadcastEnabled = true;
+      // Cache local IP for self-filtering
+      _cachedLocalIp = await _getLocalIp();
 
-      Logger.log("📡 Discovery started on UDP port $udpPort");
+      // Use a SEPARATE socket for discovery (not the voice UDP socket)
+      _discoverySocket ??= await RawDatagramSocket.bind(
+        InternetAddress.anyIPv4,
+        udpDiscoveryPort,
+      );
+      _discoverySocket!.broadcastEnabled = true;
+
+      Logger.log("📡 Discovery started on UDP port $udpDiscoveryPort");
 
       // Listen for other peers' broadcasts
-      _udpSocket!.listen((event) {
+      _discoverySocket!.listen((event) {
         if (event == RawSocketEvent.read) {
-          final dg = _udpSocket!.receive();
+          final dg = _discoverySocket!.receive();
           if (dg == null) return;
           try {
             final msg = jsonDecode(utf8.decode(dg.data));
             if (msg["type"] == "discovery") {
               final senderIp = msg["ip"];
-              if (senderIp != hostIP) {
+              // Filter out our own broadcasts using actual local IP
+              if (senderIp != _cachedLocalIp) {
                 final peer = {"ip": senderIp, "name": msg["name"] ?? "Unknown"};
-                // If service mode, broadcast to UI
                 if (_instance._isServiceMode) {
                   FlutterBackgroundService().invoke('discovery_update', peer);
                 }
@@ -402,18 +492,19 @@ class SocketService {
 
       // Broadcast our presence every 3 seconds
       _discoveryTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
-        final localIp = await _getLocalIp(); // Await result here
+        // Refresh cached IP periodically
+        _cachedLocalIp = await _getLocalIp();
         final payload = jsonEncode({
           "type": "discovery",
           "name": deviceName,
-          "ip": localIp ?? "0.0.0.0",
+          "ip": _cachedLocalIp ?? "0.0.0.0",
           "time": DateTime.now().toIso8601String(),
         });
 
-        _udpSocket!.send(
+        _discoverySocket!.send(
           utf8.encode(payload),
-          InternetAddress("255.255.255.255"), // broadcast to all on LAN
-          udpPort,
+          InternetAddress("255.255.255.255"),
+          udpDiscoveryPort,
         );
       });
     } catch (e) {
@@ -432,10 +523,21 @@ class SocketService {
     Logger.log("🛑 Discovery stopped.");
   }
 
-  // Helper to get local IP (optional improvement)
+  /// Helper to get local IP — prefers WiFi/WLAN interfaces
   Future<String?> _getLocalIp() async {
-    final interfaces = NetworkInterface.list(type: InternetAddressType.IPv4);
-    for (final iface in await interfaces) {
+    final interfaces = await NetworkInterface.list(type: InternetAddressType.IPv4);
+    // Prefer wlan/wifi interfaces
+    for (final iface in interfaces) {
+      if (iface.name.toLowerCase().contains('wlan') ||
+          iface.name.toLowerCase().contains('wifi') ||
+          iface.name.toLowerCase().contains('ap')) {
+        for (final addr in iface.addresses) {
+          if (!addr.isLoopback) return addr.address;
+        }
+      }
+    }
+    // Fallback to any non-loopback
+    for (final iface in interfaces) {
       for (final addr in iface.addresses) {
         if (!addr.isLoopback) return addr.address;
       }
@@ -461,9 +563,11 @@ class SocketService {
         c.destroy();
       }
       _clients.clear();
+      _lastConnectedPeer = null;
 
       Logger.log("🛑 All TCP connections closed.");
       _onDisconnected?.call();
+      _instance._broadcastStateUpdate();
     } catch (e) {
       Logger.log("❌ Disconnect error: $e");
       _onError?.call(e);
@@ -496,6 +600,7 @@ class SocketService {
       });
       service.on('start_discovery').listen((_) => startDiscovery());
       service.on('stop_discovery').listen((_) => stopDiscovery());
+      service.on('start_server').listen((_) => startServer());
     } else {
       // UI MODE (Proxy)
       // Listen to Background -> UI Events
@@ -505,18 +610,54 @@ class SocketService {
         if (event != null) {
           final msg = MessageModel.fromJson(event);
           _messageStreamController.add(msg);
+          _rawMessageStreamController.add(event);
         }
       });
 
       service.on('incoming_call').listen((event) {
         if (event != null) {
           _callStreamController.add(event);
+          _rawMessageStreamController.add(event);
         }
       });
 
       service.on('discovery_update').listen((event) {
         if (event != null) {
           _discoveredPeersController.add(Map<String, String>.from(event));
+        }
+      });
+
+      // Listen for connection results from background
+      service.on('connection_result').listen((event) {
+        if (event != null) {
+          final status = event['status'];
+          if (status == 'connected') {
+            _uiIsConnected = true;
+            _uiLastPeer = event['ip']?.toString();
+            _connectionController.add('connected');
+          } else if (status == 'failed') {
+            _uiIsConnected = false;
+            _connectionController.add('connect_failed');
+          }
+        }
+      });
+
+      // Listen for state updates from background
+      service.on('state_update').listen((event) {
+        if (event != null) {
+          _uiIsHost = event['isHost'] == true;
+          _uiIsConnected = event['isConnected'] == true;
+          _uiLastPeer = event['lastPeer']?.toString();
+
+          if (_uiIsHost) {
+            _connectionController.add('host_started');
+          }
+          if (_uiIsConnected) {
+            _connectionController.add('connected');
+          }
+          if (!_uiIsConnected && !_uiIsHost) {
+            _connectionController.add('disconnected');
+          }
         }
       });
     }
@@ -534,17 +675,18 @@ class SocketService {
     await _notifications.show(0, title, body, details);
   }
 
-  void send(Map<String, dynamic> data) {
-    if (_socket != null) {
-      _socket!.write(jsonEncode(data));
-    }
-  }
-
   static Future<void> stopServer() async {
     await disconnect();
     await _server?.close();
     _server = null;
     Logger.log("🛑 Server stopped.");
+    _instance._broadcastStateUpdate();
+  }
+
+  static Future<void> shutdownDiscovery() async {
+    _discoverySocket?.close();
+    _discoverySocket = null;
+    Logger.log("📡 Discovery socket closed.");
   }
 
   static Future<void> shutdownUDP() async {
@@ -557,6 +699,7 @@ class SocketService {
     try {
       await disconnect();
       await shutdownUDP();
+      await shutdownDiscovery();
       await _server?.close();
       _server = null;
       _onMessageHandler = null;

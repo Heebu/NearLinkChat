@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:stacked/stacked.dart';
 import '../../../core/constants/app_color.dart';
-import '../discover/discover_view.dart';
+import '../chat/chat_view.dart';
+import '../chat/community_chat_view.dart';
+import 'call_history_view.dart';
 import 'home_viewmodel.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 class HomeView extends StackedView<HomeViewModel> {
   const HomeView({super.key});
@@ -19,250 +21,172 @@ class HomeView extends StackedView<HomeViewModel> {
     }
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: AppColors.darkBackground,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header
-              _buildHeader(viewModel),
-              const SizedBox(height: 40),
-
-              // Status Card
-              _buildStatusCard(viewModel),
-              const SizedBox(height: 30),
-
-              // Actions
-              if (!viewModel.isConnected && !viewModel.isHosting) ...[
-                _buildActionCard(
-                  context,
-                  title: "Start Hosting",
-                  subtitle: "Create a room for others to join",
-                  icon: Icons.wifi_tethering,
-                  color: AppColors.primary,
-                  onTap: viewModel.startHosting,
-                ).animate().fade().slideY(begin: 0.2, end: 0, delay: 100.ms),
-                const SizedBox(height: 16),
-                _buildActionCard(
-                  context,
-                  title: "Join a Room",
-                  subtitle: "Connect via IP address",
-                  icon: Icons.link,
-                  color: AppColors.accent,
-                  onTap: () => _showConnectDialog(context, viewModel),
-                ).animate().fade().slideY(begin: 0.2, end: 0, delay: 200.ms),
-                const SizedBox(height: 16),
-                _buildActionCard(
-                  context,
-                  title: "Scan Nearby",
-                  subtitle: "Find devices on your network",
-                  icon: Icons.radar,
-                  color: Colors.blueAccent,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const DiscoveryView()),
-                  ),
-                ).animate().fade().slideY(begin: 0.2, end: 0, delay: 300.ms),
-              ] else ...[
-                // Active Connection Controls
-                if (viewModel.isConnected)
-                  _buildActiveConnectionControls(
-                    context,
-                    viewModel,
-                  ).animate().fade().scale(),
-
-                if (viewModel.isHosting && !viewModel.isConnected)
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: AppColors.darkSurface,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: AppColors.primary.withOpacity(0.3),
-                      ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              child: _buildHeader(context, viewModel),
+            ),
+            
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: _buildStatusCard(viewModel),
+            ),
+            
+            const SizedBox(height: 20),
+            
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: _buildCommunityRoomCard(context, viewModel),
+            ),
+            
+            const SizedBox(height: 30),
+            
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                "Users on your Wi-Fi",
+                style: GoogleFonts.poppins(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ).animate().fade().slideX(),
+            ),
+            
+            const SizedBox(height: 16),
+            
+            Expanded(
+              child: viewModel.discoveredPeers.isEmpty
+                  ? _buildEmptyState()
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      itemCount: viewModel.discoveredPeers.length,
+                      itemBuilder: (context, index) {
+                        final peer = viewModel.discoveredPeers[index];
+                        return _buildPeerTile(context, viewModel, peer, index);
+                      },
                     ),
-                    child: Column(
-                      children: [
-                        const CircularProgressIndicator(
-                          color: AppColors.primary,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          "Hosting & Waiting...",
-                          style: GoogleFonts.poppins(
-                            color: Colors.white70,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ).animate().fade(),
-
-                const SizedBox(height: 20),
-                OutlinedButton.icon(
-                  onPressed: viewModel.disconnect,
-                  icon: const Icon(Icons.power_settings_new),
-                  label: const Text("Disconnect / Stop Hosting"),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.error,
-                    side: const BorderSide(color: AppColors.error),
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                  ),
-                ).animate().fade(delay: 400.ms),
-              ],
-            ],
-          ),
+            ),
+            
+            if (viewModel.isConnected)
+              _buildBottomActionOverlay(context, viewModel),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildHeader(HomeViewModel viewModel) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildHeader(BuildContext context, HomeViewModel viewModel) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          "NearLink",
-          style: GoogleFonts.poppins(
-            fontSize: 32,
-            fontWeight: FontWeight.bold,
-            color: AppColors.primary,
-          ),
-        ).animate().fade().slideX(),
-        const SizedBox(height: 8),
-        Text(
-          "Secure Local Communication",
-          style: GoogleFonts.poppins(fontSize: 16, color: Colors.grey),
-        ).animate().fade(delay: 200.ms).slideX(),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              "NearLink",
+              style: GoogleFonts.poppins(
+                fontSize: 32,
+                fontWeight: FontWeight.bold,
+                color: AppColors.primary,
+              ),
+            ).animate().fade().slideX(),
+            Text(
+              "Local Network",
+              style: GoogleFonts.poppins(fontSize: 14, color: Colors.grey),
+            ),
+          ],
+        ),
+        Row(
+          children: [
+            IconButton(
+              onPressed: viewModel.startHosting,
+              icon: Icon(
+                viewModel.isHosting ? Icons.wifi_tethering : Icons.wifi_tethering_off,
+                color: viewModel.isHosting ? AppColors.primary : Colors.grey,
+              ),
+              tooltip: "Host Connection",
+            ),
+            IconButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => CallHistoryView()),
+              ),
+              icon: const Icon(Icons.history, color: Colors.grey),
+            ),
+          ],
+        ),
       ],
     );
   }
 
   Widget _buildStatusCard(HomeViewModel viewModel) {
-    final isOnline = viewModel.isConnected || viewModel.isHosting;
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isOnline
-            ? AppColors.secondary.withOpacity(0.2)
-            : AppColors.darkSurface,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: isOnline ? AppColors.primary : Colors.white10,
-        ),
+        color: AppColors.darkSurface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white10),
       ),
-      child: Column(
+      child: Row(
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    "Your IP Address",
-                    style: GoogleFonts.poppins(
-                      color: Colors.grey,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Text(
-                        viewModel.localIp,
-                        style: GoogleFonts.poppins(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 16,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      GestureDetector(
-                        onTap: viewModel.copyLocalIp,
-                        child: const Icon(
-                          Icons.copy,
-                          size: 16,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: isOnline
-                      ? AppColors.success.withOpacity(0.2)
-                      : Colors.white10,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.circle,
-                      size: 10,
-                      color: isOnline ? AppColors.success : Colors.grey,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      viewModel.connectionStatus,
-                      style: GoogleFonts.poppins(
-                        color: isOnline ? AppColors.success : Colors.grey,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          const Icon(Icons.lan, color: AppColors.primary, size: 20),
+          const SizedBox(width: 12),
+          Text(
+            "My IP: ",
+            style: GoogleFonts.poppins(color: Colors.grey, fontSize: 13),
+          ),
+          Text(
+            viewModel.localIp,
+            style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w600),
+          ),
+          const Spacer(),
+          GestureDetector(
+            onTap: viewModel.copyLocalIp,
+            child: const Icon(Icons.copy, size: 16, color: AppColors.primary),
           ),
         ],
       ),
-    ).animate().scale(delay: 300.ms);
+    );
   }
 
-  Widget _buildActionCard(
-    BuildContext context, {
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
+  Widget _buildCommunityRoomCard(BuildContext context, HomeViewModel viewModel) {
     return InkWell(
-      onTap: onTap,
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const CommunityChatView()),
+      ),
       borderRadius: BorderRadius.circular(24),
-      child: Ink(
+      child: Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: AppColors.darkSurface,
+          gradient: LinearGradient(
+            colors: [AppColors.primary, AppColors.primary.withOpacity(0.7)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: Colors.white10),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.2),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
+              color: AppColors.primary.withOpacity(0.3),
+              blurRadius: 12,
+              offset: const Offset(0, 6),
             ),
           ],
         ),
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
+                color: Colors.white.withOpacity(0.2),
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, color: color, size: 28),
+              child: const Icon(Icons.forum, color: Colors.white, size: 28),
             ),
             const SizedBox(width: 20),
             Expanded(
@@ -270,118 +194,121 @@ class HomeView extends StackedView<HomeViewModel> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    title,
+                    "Community Room",
                     style: GoogleFonts.poppins(
                       color: Colors.white,
                       fontSize: 18,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const SizedBox(height: 4),
                   Text(
-                    subtitle,
+                    "Chat with everyone on this Wi-Fi",
                     style: GoogleFonts.poppins(
-                      color: Colors.grey,
+                      color: Colors.white.withOpacity(0.8),
                       fontSize: 13,
                     ),
                   ),
                 ],
               ),
             ),
-            Icon(
-              Icons.arrow_forward_ios,
-              color: Colors.grey.shade700,
-              size: 16,
-            ),
+            const Icon(Icons.arrow_forward_ios, color: Colors.white, size: 16),
           ],
         ),
       ),
-    );
+    ).animate().scale(delay: 200.ms);
   }
 
-  Widget _buildActiveConnectionControls(
-    BuildContext context,
-    HomeViewModel viewModel,
-  ) {
-    return Column(
-      children: [
-        _buildActionCard(
-          context,
-          title: "Open Chat",
-          subtitle: "Start messaging securely",
-          icon: Icons.chat_bubble_rounded,
-          color: AppColors.accent,
-          onTap: () => viewModel.goToChat(
-            context,
-            "192.168.0.103",
-          ), // TODO: Fix hardcoded IP
-        ),
-        const SizedBox(height: 16),
-        _buildActionCard(
-          context,
-          title: "Voice Call",
-          subtitle: "Start a private voice call",
-          icon: Icons.phone_in_talk,
-          color: Colors.orangeAccent,
-          onTap: () => viewModel.startVoiceCall(context),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _showConnectDialog(
-    BuildContext context,
-    HomeViewModel viewModel,
-  ) async {
-    final controller = TextEditingController();
-    final ip = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkSurface,
-        title: Text(
-          "Connect to Peer",
-          style: GoogleFonts.poppins(color: Colors.white),
-        ),
-        content: TextField(
-          controller: controller,
-          style: const TextStyle(color: Colors.white),
-          decoration: InputDecoration(
-            labelText: "Enter Host IP",
-            labelStyle: const TextStyle(color: Colors.grey),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Colors.white24),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppColors.primary),
-            ),
-          ),
-          keyboardType: TextInputType.number,
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text("Cancel"),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text("Connect"),
+  Widget _buildEmptyState() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.radar, size: 60, color: Colors.white10)
+              .animate(onPlay: (c) => c.repeat())
+              .scale(begin: const Offset(1, 1), end: const Offset(1.2, 1.2), duration: 2.seconds)
+              .fadeOut(),
+          const SizedBox(height: 16),
+          Text(
+            "Searching for people...",
+            style: GoogleFonts.poppins(color: Colors.grey),
           ),
         ],
       ),
     );
-    if (ip != null && ip.isNotEmpty) {
-      viewModel.connectToPeer(context, ip);
-    }
+  }
+
+  Widget _buildPeerTile(BuildContext context, HomeViewModel viewModel, Map<String, String> peer, int index) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: AppColors.darkSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: AppColors.primary.withOpacity(0.1),
+          child: Text(
+            (peer['name'] ?? "?")[0].toUpperCase(),
+            style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold),
+          ),
+        ),
+        title: Text(
+          peer['name'] ?? "Unknown",
+          style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w500),
+        ),
+        subtitle: Text(peer['ip'] ?? "", style: const TextStyle(color: Colors.grey, fontSize: 12)),
+        trailing: const Icon(Icons.chevron_right, color: Colors.white24),
+        onTap: () => viewModel.connectToPeer(context, peer['ip']!),
+      ),
+    ).animate().fade(delay: (100 * index).ms).slideX();
+  }
+
+  Widget _buildBottomActionOverlay(BuildContext context, HomeViewModel viewModel) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.darkSurface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.5), blurRadius: 20)],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.chat_bubble),
+              label: const Text("Chat"),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                padding: const EdgeInsets.symmetric(vertical: 15),
+              ),
+              onPressed: () => viewModel.goToChat(context),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.phone),
+              label: const Text("Call"),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.success,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                padding: const EdgeInsets.symmetric(vertical: 15),
+              ),
+              onPressed: () => viewModel.startVoiceCall(context),
+            ),
+          ),
+          const SizedBox(width: 12),
+          IconButton(
+            onPressed: viewModel.disconnect,
+            icon: const Icon(Icons.power_settings_new, color: AppColors.error),
+          ),
+        ],
+      ),
+    ).animate().slideY(begin: 1, end: 0);
   }
 
   @override

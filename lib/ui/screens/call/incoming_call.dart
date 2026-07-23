@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'call_view.dart';
 
 class IncomingCallScreen extends StatelessWidget {
   final String callerName;
@@ -18,26 +19,32 @@ class IncomingCallScreen extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text('Incoming Call', style: TextStyle(color: Colors.white70, fontSize: 18)),
-            SizedBox(height: 12),
-            Text(callerName, style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold)),
-            SizedBox(height: 30),
+            const Text('Incoming Call', style: TextStyle(color: Colors.white70, fontSize: 18)),
+            const SizedBox(height: 12),
+            Text(callerName, style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 30),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 FloatingActionButton(
+                  heroTag: 'decline',
                   backgroundColor: Colors.red,
                   onPressed: () => Navigator.pop(context),
-                  child: Icon(Icons.call_end),
+                  child: const Icon(Icons.call_end),
                 ),
-                SizedBox(width: 40),
+                const SizedBox(width: 40),
                 FloatingActionButton(
+                  heroTag: 'accept',
                   backgroundColor: Colors.green,
                   onPressed: () {
-                    Navigator.pop(context);
-                    // Navigate to active call screen
+                    Navigator.pushReplacement(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => CallView(peerIp: callerName),
+                      ),
+                    );
                   },
-                  child: Icon(Icons.call),
+                  child: const Icon(Icons.call),
                 ),
               ],
             ),

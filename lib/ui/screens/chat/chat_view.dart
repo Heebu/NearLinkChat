@@ -6,31 +6,15 @@ import '../../../core/constants/app_color.dart';
 import '../../../data/models/message_model.dart';
 import 'chat_viewmodel.dart';
 
-class ChatView extends StatefulWidget {
+class ChatView extends StatelessWidget {
   final String peerIp;
   const ChatView({super.key, required this.peerIp});
-
-  @override
-  State<ChatView> createState() => _ChatViewState();
-}
-
-class _ChatViewState extends State<ChatView> {
-  final List<MessageModel> _messages = [];
-  final ScrollController _scrollController = ScrollController();
 
   @override
   Widget build(BuildContext context) {
     return ViewModelBuilder<ChatViewModel>.reactive(
       viewModelBuilder: () => ChatViewModel(),
-      onViewModelReady: (model) {
-        model.connectToPeer(widget.peerIp);
-        // Listen to the stream manually to accumulate messages
-        model.messages.listen((msg) {
-          setState(() {
-            _messages.insert(0, msg);
-          });
-        });
-      },
+      onViewModelReady: (model) => model.connectToPeer(peerIp),
       builder: (context, model, child) => Scaffold(
         backgroundColor: AppColors.darkBackground,
         appBar: AppBar(
@@ -39,7 +23,6 @@ class _ChatViewState extends State<ChatView> {
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_ios, color: Colors.white),
             onPressed: () {
-              model.closeConnection();
               Navigator.of(context).pop();
             },
           ),
@@ -47,7 +30,7 @@ class _ChatViewState extends State<ChatView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                widget.peerIp,
+                peerIp,
                 style: GoogleFonts.poppins(
                   color: Colors.white,
                   fontWeight: FontWeight.w600,
@@ -77,12 +60,12 @@ class _ChatViewState extends State<ChatView> {
         body: Column(
           children: [
             Expanded(
-              child: _messages.isEmpty
+              child: model.messages.isEmpty
                   ? Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.chat_bubble_outline,
                             size: 60,
                             color: Colors.white10,
@@ -96,17 +79,16 @@ class _ChatViewState extends State<ChatView> {
                       ),
                     )
                   : ListView.builder(
-                      controller: _scrollController,
                       reverse: true,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
                         vertical: 20,
                       ),
-                      itemCount: _messages.length,
+                      itemCount: model.messages.length,
                       itemBuilder: (context, index) {
-                        final msg = _messages[index];
+                        final msg = model.messages[index];
                         final isMe = msg.senderId == model.localIp;
-                        return _buildMessageBubble(msg, isMe, index);
+                        return _buildMessageBubble(context, msg, isMe, index);
                       },
                     ),
             ),
@@ -117,7 +99,7 @@ class _ChatViewState extends State<ChatView> {
     );
   }
 
-  Widget _buildMessageBubble(MessageModel msg, bool isMe, int index) {
+  Widget _buildMessageBubble(BuildContext context, MessageModel msg, bool isMe, int index) {
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -152,7 +134,7 @@ class _ChatViewState extends State<ChatView> {
             Text(
               msg.content,
               style: GoogleFonts.poppins(
-                color: isMe ? Colors.white : Colors.white,
+                color: Colors.white,
                 fontSize: 15,
               ),
             ),
@@ -171,8 +153,43 @@ class _ChatViewState extends State<ChatView> {
   }
 
   Widget _buildInputArea(BuildContext context, ChatViewModel model) {
-    final messageController = TextEditingController();
+    return _ChatInputArea(onSend: model.sendMessage);
+  }
 
+  String _formatTime(DateTime timestamp) {
+    final h = timestamp.hour.toString().padLeft(2, '0');
+    final m = timestamp.minute.toString().padLeft(2, '0');
+    return "$h:$m";
+  }
+}
+
+class _ChatInputArea extends StatefulWidget {
+  final void Function(String) onSend;
+  const _ChatInputArea({required this.onSend});
+
+  @override
+  State<_ChatInputArea> createState() => _ChatInputAreaState();
+}
+
+class _ChatInputAreaState extends State<_ChatInputArea> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final text = _controller.text.trim();
+    if (text.isNotEmpty) {
+      widget.onSend(text);
+      _controller.clear();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       color: AppColors.darkSurface,
@@ -195,21 +212,14 @@ class _ChatViewState extends State<ChatView> {
                   borderRadius: BorderRadius.circular(24),
                 ),
                 child: TextField(
-                  controller: messageController,
+                  controller: _controller,
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
                     hintText: "Type a message...",
                     hintStyle: TextStyle(color: Colors.grey.shade600),
                     border: InputBorder.none,
                   ),
-                  onSubmitted: (text) {
-                    if (text.trim().isNotEmpty) {
-                      model.sendMessage(text.trim());
-                      messageController.clear();
-                      // Add to local list immediately for UI feedback if VM doesn't stream back own messages
-                      // Assuming VM stream includes own messages (it does based on code)
-                    }
-                  },
+                  onSubmitted: (_) => _send(),
                 ),
               ),
             ),
@@ -221,24 +231,12 @@ class _ChatViewState extends State<ChatView> {
               ),
               child: IconButton(
                 icon: const Icon(Icons.send, color: Colors.white, size: 20),
-                onPressed: () {
-                  final text = messageController.text.trim();
-                  if (text.isNotEmpty) {
-                    model.sendMessage(text);
-                    messageController.clear();
-                  }
-                },
+                onPressed: _send,
               ),
             ),
           ],
         ),
       ),
     );
-  }
-
-  String _formatTime(DateTime timestamp) {
-    final h = timestamp.hour.toString().padLeft(2, '0');
-    final m = timestamp.minute.toString().padLeft(2, '0');
-    return "$h:$m";
   }
 }

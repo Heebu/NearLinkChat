@@ -73,10 +73,9 @@ void onStart(ServiceInstance service) async {
     }
   });
 
-  // Note: send_message, start_discovery etc are handled INSIDE SocketService.init()
-  // because SocketService is checking _isServiceMode and setting up listeners there.
-  // Wait, I put the `on('send_message')` in SocketService.init().
-  // That's fine. It works on the same singleton service instance.
+  // Note: send_message, start_discovery, start_server etc are handled
+  // INSIDE SocketService.init() because SocketService checks _isServiceMode
+  // and sets up listeners there.
 
   print("[BackgroundService] Service Started");
 }

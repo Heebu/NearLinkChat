@@ -12,10 +12,10 @@ class MessageModel {
   });
 
   factory MessageModel.fromJson(Map<String, dynamic> json) => MessageModel(
-    senderId: json['senderId'],
-    senderName: json['senderName'],
-    content: json['content'],
-    timestamp: DateTime.parse(json['timestamp']),
+    senderId: json['senderId']?.toString() ?? '',
+    senderName: json['senderName']?.toString() ?? 'Unknown',
+    content: json['content']?.toString() ?? '',
+    timestamp: DateTime.tryParse(json['timestamp']?.toString() ?? '') ?? DateTime.now(),
   );
 
   Map<String, dynamic> toJson() => {

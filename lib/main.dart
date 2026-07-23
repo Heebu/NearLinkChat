@@ -24,12 +24,14 @@ void main() async {
 
   // Listen for incoming calls
   SocketService().callStream.listen((data) {
-    Get.to(
-      () => IncomingCallScreen(
-        callerName: data['from'] ?? 'Unknown',
-        callId: data['callId'] ?? 'unknown',
-      ),
-    );
+    if (data['type'] == 'call') {
+      Get.to(
+        () => IncomingCallScreen(
+          callerName: data['from'] ?? 'Unknown',
+          callId: data['callId'] ?? 'unknown',
+        ),
+      );
+    }
   });
 
   runApp(const NearLinkApp());
