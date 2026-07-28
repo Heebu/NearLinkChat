@@ -5,12 +5,17 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:flutter_linkify/flutter_linkify.dart';
+import 'package:linkify/linkify.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:any_link_preview/any_link_preview.dart';
 import '../../widgets/audio_player_widget.dart';
 import 'package:stacked/stacked.dart';
 import '../../../core/constants/app_color.dart';
 import '../../../data/models/message_model.dart';
 import '../call/call_view.dart';
 import 'chat_viewmodel.dart';
+import 'chat_settings_view.dart';
 
 class ChatView extends StatelessWidget {
   final String peerIp;
@@ -33,31 +38,39 @@ class ChatView extends StatelessWidget {
               Navigator.of(context).pop();
             },
           ),
-          title: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                peerName ?? peerIp,
-                style: GoogleFonts.poppins(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 16,
+          title: GestureDetector(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ChatSettingsView(peerIp: peerIp, peerName: peerName ?? peerIp)),
+              );
+            },
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  peerName ?? peerIp,
+                  style: GoogleFonts.poppins(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 16,
+                  ),
                 ),
-              ),
-              Text(
-                model.isConnected ? "Online" : "Connecting...",
-                style: GoogleFonts.poppins(
-                  color: model.isConnected ? AppColors.success : Colors.grey,
-                  fontSize: 12,
+                Text(
+                  model.isConnected ? "Online" : "Connecting...",
+                  style: GoogleFonts.poppins(
+                    color: model.isConnected ? AppColors.success : Colors.grey,
+                    fontSize: 12,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+          ),
         actions: [
             IconButton(
               icon: const Icon(Icons.call, color: AppColors.primary),
@@ -160,7 +173,32 @@ class ChatView extends StatelessWidget {
   }
 
   Widget _buildMessageBubble(BuildContext context, MessageModel msg, bool isMe, int index, ChatViewModel model) {
-    return Dismissible(
+    if (msg.isDeletedForMe || msg.isDeletedForAll) {
+      return Align(
+        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.transparent,
+            border: Border.all(color: Colors.grey.withOpacity(0.3)),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.block, color: Colors.grey, size: 16),
+              const SizedBox(width: 8),
+              Text("This message was deleted", style: GoogleFonts.poppins(color: Colors.grey, fontSize: 12, fontStyle: FontStyle.italic)),
+            ],
+          ),
+        ),
+      );
+    }
+    
+    return GestureDetector(
+      onLongPress: () => _showMessageMenu(context, model, msg, isMe),
+      child: Dismissible(
       key: ValueKey(msg.id),
       direction: DismissDirection.startToEnd,
       confirmDismiss: (direction) async {
@@ -230,15 +268,91 @@ class ChatView extends StatelessWidget {
                 ),
               ),
             if (msg.content.isNotEmpty)
-              Text(
-                msg.content,
-                style: GoogleFonts.poppins(
-                  color: Colors.white,
-                  fontSize: 15,
+              Linkify(
+                text: msg.content,
+                onOpen: (link) async {
+                  final uri = Uri.parse(link.url);
+                  if (await canLaunchUrl(uri)) {
+                    await launchUrl(uri);
+                  }
+                },
+                style: GoogleFonts.poppins(color: Colors.white, fontSize: 15),
+                linkStyle: const TextStyle(color: Colors.lightBlueAccent, decoration: TextDecoration.underline),
+              ),
+            if (_extractFirstUrl(msg.content) != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8.0),
+                child: AnyLinkPreview(
+                  link: _extractFirstUrl(msg.content)!,
+                  displayDirection: UIDirection.uiDirectionHorizontal,
+                  showMultimedia: true,
+                  bodyMaxLines: 3,
+                  bodyTextOverflow: TextOverflow.ellipsis,
+                  titleStyle: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                  bodyStyle: const TextStyle(color: Colors.white70, fontSize: 11),
+                  errorBody: 'Could not preview link',
+                  errorTitle: 'Link Preview',
+                  errorWidget: const SizedBox.shrink(),
+                  errorImage: "https://via.placeholder.com/150",
+                  cache: const Duration(days: 7),
+                  backgroundColor: Colors.black26,
+                  borderRadius: 8,
                 ),
               ),
             if (msg.attachmentType == 'audio' && msg.attachmentLocalPath != null)
               AudioPlayerWidget(audioPath: msg.attachmentLocalPath!, isMe: isMe)
+            else if (msg.attachmentLocalPath != null && msg.attachmentType == 'image')
+              Padding(
+                padding: const EdgeInsets.only(top: 8.0),
+                child: msg.isViewOnce && !msg.isViewed && !isMe
+                    ? GestureDetector(
+                        onTap: () {
+                          _showViewOnceImage(context, model, msg);
+                        },
+                        child: Container(
+                          width: 200,
+                          height: 200,
+                          decoration: BoxDecoration(
+                            color: Colors.black45,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.visibility, color: Colors.white, size: 40),
+                                SizedBox(height: 8),
+                                Text("Tap to view", style: TextStyle(color: Colors.white)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    : (msg.isViewOnce && (msg.isViewed || isMe) 
+                        ? Container(
+                            width: 200,
+                            height: 200,
+                            decoration: BoxDecoration(
+                              color: Colors.black45,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Center(
+                              child: Icon(Icons.visibility_off, color: Colors.grey, size: 40),
+                            ),
+                          )
+                        : ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.file(
+                              File(msg.attachmentLocalPath!),
+                              width: 200,
+                              fit: BoxFit.cover,
+                            ),
+                          )),
+              )
             else if (msg.attachmentLocalPath != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8.0),
@@ -261,7 +375,7 @@ class ChatView extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  _formatTime(msg.timestamp),
+                  msg.isEdited ? "Edited • ${_formatTime(msg.timestamp)}" : _formatTime(msg.timestamp),
                   style: GoogleFonts.poppins(
                     fontSize: 10,
                     color: isMe ? Colors.white70 : Colors.grey,
@@ -285,13 +399,13 @@ class ChatView extends StatelessWidget {
         ),
       ),
       ),
-    ).animate().fade().slideY(begin: 0.2, end: 0, duration: 300.ms);
+    )).animate().fade().slideY(begin: 0.2, end: 0, duration: 300.ms);
   }
 
   Widget _buildInputArea(BuildContext context, ChatViewModel model) {
     return _ChatInputArea(
-      onSend: (text, {attachmentPath, attachmentType}) => 
-          model.sendMessage(text, attachmentPath: attachmentPath, attachmentType: attachmentType),
+      onSend: (text, {attachmentPath, attachmentType, isViewOnce = false}) => 
+          model.sendMessage(text, attachmentPath: attachmentPath, attachmentType: attachmentType, isViewOnce: isViewOnce),
       onTyping: model.onTyping,
     );
   }
@@ -301,10 +415,106 @@ class ChatView extends StatelessWidget {
     final m = timestamp.minute.toString().padLeft(2, '0');
     return "$h:$m";
   }
+  void _showMessageMenu(BuildContext context, ChatViewModel model, MessageModel msg, bool isMe) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.darkSurface,
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (isMe && DateTime.now().difference(msg.timestamp).inMinutes <= 5 && msg.content.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.edit, color: Colors.white),
+              title: const Text("Edit", style: TextStyle(color: Colors.white)),
+              onTap: () {
+                Navigator.pop(context);
+                _showEditDialog(context, model, msg);
+              },
+            ),
+          if (isMe && DateTime.now().difference(msg.timestamp).inMinutes <= 5)
+            ListTile(
+              leading: const Icon(Icons.delete_forever, color: Colors.red),
+              title: const Text("Delete for everyone", style: TextStyle(color: Colors.red)),
+              onTap: () {
+                Navigator.pop(context);
+                model.deleteMessageForAll(msg.id);
+              },
+            ),
+          ListTile(
+            leading: const Icon(Icons.delete, color: Colors.white),
+            title: const Text("Delete for me", style: TextStyle(color: Colors.white)),
+            onTap: () {
+              Navigator.pop(context);
+              model.deleteMessageForMe(msg.id);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showEditDialog(BuildContext context, ChatViewModel model, MessageModel msg) {
+    final controller = TextEditingController(text: msg.content);
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.darkSurface,
+        title: const Text("Edit Message", style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: controller,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Cancel"),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+            onPressed: () {
+              model.editMessage(msg.id, controller.text);
+              Navigator.pop(context);
+            },
+            child: const Text("Save", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String? _extractFirstUrl(String text) {
+    final elements = linkify(text, options: const LinkifyOptions(humanize: false));
+    for (var element in elements) {
+      if (element is LinkableElement && (element.url.startsWith('http://') || element.url.startsWith('https://'))) {
+        return element.url;
+      }
+    }
+    return null;
+  }
+
+  void _showViewOnceImage(BuildContext context, ChatViewModel model, MessageModel msg) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(backgroundColor: Colors.black, elevation: 0),
+          body: Center(
+            child: Image.file(File(msg.attachmentLocalPath!)),
+          ),
+        ),
+      ),
+    ).then((_) {
+      model.markAsViewed(msg.id);
+    });
+  }
 }
 
 class _ChatInputArea extends StatefulWidget {
-  final void Function(String text, {String? attachmentPath, String? attachmentType}) onSend;
+  final void Function(String text, {String? attachmentPath, String? attachmentType, bool isViewOnce}) onSend;
   final void Function(String) onTyping;
   const _ChatInputArea({required this.onSend, required this.onTyping});
 
@@ -335,8 +545,60 @@ class _ChatInputAreaState extends State<_ChatInputArea> {
   Future<void> _pickFile() async {
     FilePickerResult? result = await FilePicker.pickFiles();
     if (result != null && result.files.single.path != null) {
-      widget.onSend("", attachmentPath: result.files.single.path, attachmentType: 'file');
+      final ext = result.files.single.extension?.toLowerCase() ?? '';
+      final isImage = ['jpg', 'jpeg', 'png', 'gif', 'webp'].contains(ext);
+      
+      if (isImage) {
+        _showImagePreview(result.files.single.path!);
+      } else {
+        widget.onSend("", attachmentPath: result.files.single.path, attachmentType: 'file', isViewOnce: false);
+      }
     }
+  }
+
+  void _showImagePreview(String path) {
+    bool isViewOnce = false;
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          backgroundColor: AppColors.darkSurface,
+          title: const Text("Send Image", style: TextStyle(color: Colors.white)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Image.file(File(path), height: 200, fit: BoxFit.cover),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text("View Once", style: TextStyle(color: Colors.white)),
+                  Switch(
+                    value: isViewOnce,
+                    onChanged: (val) => setState(() => isViewOnce = val),
+                    activeColor: AppColors.primary,
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text("Cancel"),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+              onPressed: () {
+                widget.onSend("", attachmentPath: path, attachmentType: 'image', isViewOnce: isViewOnce);
+                Navigator.pop(context);
+              },
+              child: const Text("Send", style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _startRecording() async {

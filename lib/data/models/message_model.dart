@@ -4,7 +4,7 @@ class MessageModel {
   final String id;
   final String senderId;
   final String senderName;
-  final String content;
+  String content;
   final DateTime timestamp;
   MessageStatus status;
   
@@ -15,6 +15,12 @@ class MessageModel {
   final String? attachmentName;
   final String? attachmentType; // 'image', 'audio', 'file'
   final String? attachmentLocalPath;
+
+  bool isEdited;
+  bool isDeletedForMe;
+  bool isDeletedForAll;
+  bool isViewOnce;
+  bool isViewed;
 
   MessageModel({
     required this.id,
@@ -29,6 +35,11 @@ class MessageModel {
     this.attachmentName,
     this.attachmentType,
     this.attachmentLocalPath,
+    this.isEdited = false,
+    this.isDeletedForMe = false,
+    this.isDeletedForAll = false,
+    this.isViewOnce = false,
+    this.isViewed = false,
   });
 
   factory MessageModel.fromJson(Map<String, dynamic> json) => MessageModel(
@@ -47,6 +58,11 @@ class MessageModel {
     attachmentName: json['attachmentName']?.toString(),
     attachmentType: json['attachmentType']?.toString(),
     attachmentLocalPath: json['attachmentLocalPath']?.toString(),
+    isEdited: json['isEdited'] == true,
+    isDeletedForMe: json['isDeletedForMe'] == true,
+    isDeletedForAll: json['isDeletedForAll'] == true,
+    isViewOnce: json['isViewOnce'] == true,
+    isViewed: json['isViewed'] == true,
   );
 
   Map<String, dynamic> toJson() => {
@@ -63,5 +79,10 @@ class MessageModel {
     if (attachmentName != null) 'attachmentName': attachmentName,
     if (attachmentType != null) 'attachmentType': attachmentType,
     if (attachmentLocalPath != null) 'attachmentLocalPath': attachmentLocalPath,
+    'isEdited': isEdited,
+    'isDeletedForMe': isDeletedForMe,
+    'isDeletedForAll': isDeletedForAll,
+    'isViewOnce': isViewOnce,
+    'isViewed': isViewed,
   };
 }

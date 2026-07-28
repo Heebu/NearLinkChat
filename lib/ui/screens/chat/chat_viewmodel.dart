@@ -85,6 +85,41 @@ class ChatViewModel extends BaseViewModel {
       // Skip our own messages echoed back by the server
       if (msg.senderId == _localIp) return;
 
+      // Handle edit and delete commands
+      if (msg.content == '[EDIT]' && msg.replyToId != null) {
+        final targetId = msg.replyToId!;
+        final index = _messages.indexWhere((m) => m.id == targetId);
+        if (index != -1) {
+          _messages[index].content = msg.replyToContent ?? '';
+          _messages[index].isEdited = true;
+          await _chatRepository.updateMessage(_peerIp, _messages[index]);
+          notifyListeners();
+        }
+        return; // Don't add edit commands to chat history
+      }
+
+      if (msg.content == '[DELETE]' && msg.replyToId != null) {
+        final targetId = msg.replyToId!;
+        final index = _messages.indexWhere((m) => m.id == targetId);
+        if (index != -1) {
+          _messages[index].isDeletedForAll = true;
+          await _chatRepository.updateMessage(_peerIp, _messages[index]);
+          notifyListeners();
+        }
+        return; // Don't add delete commands to chat history
+      }
+
+      if (msg.content == '[VIEWED]' && msg.replyToId != null) {
+        final targetId = msg.replyToId!;
+        final index = _messages.indexWhere((m) => m.id == targetId);
+        if (index != -1) {
+          _messages[index].isViewed = true;
+          await _chatRepository.updateMessage(_peerIp, _messages[index]);
+          notifyListeners();
+        }
+        return; // Don't add viewed commands to chat history
+      }
+
       // Save incoming message to local storage
       await _chatRepository.saveMessage(_peerIp, msg);
       
@@ -168,7 +203,7 @@ class ChatViewModel extends BaseViewModel {
     notifyListeners();
   }
 
-  void sendMessage(String text, {String? attachmentPath, String? attachmentType}) async {
+  void sendMessage(String text, {String? attachmentPath, String? attachmentType, bool isViewOnce = false}) async {
     if ((text.isEmpty && attachmentPath == null) || !_isConnected) return;
 
     String? servedFileName;
@@ -188,6 +223,7 @@ class ChatViewModel extends BaseViewModel {
       attachmentName: servedFileName,
       attachmentType: attachmentType,
       attachmentLocalPath: attachmentPath, // local sender path
+      isViewOnce: isViewOnce,
     );
 
     // Save to local storage
@@ -212,6 +248,96 @@ class ChatViewModel extends BaseViewModel {
   void cancelReply() {
     _replyingTo = null;
     notifyListeners();
+  }
+
+  Future<void> editMessage(String messageId, String newContent) async {
+    final index = _messages.indexWhere((m) => m.id == messageId);
+    if (index == -1 || !_isConnected) return;
+
+    final msg = _messages[index];
+    
+    // Enforce 5 min rule
+    if (DateTime.now().difference(msg.timestamp).inMinutes > 5) return;
+
+    msg.content = newContent;
+    msg.isEdited = true;
+    
+    await _chatRepository.updateMessage(_peerIp, msg);
+    notifyListeners();
+
+    // Send edit command to peer
+    final editCmd = MessageModel(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      senderId: _localIp,
+      senderName: _userName,
+      content: '[EDIT]',
+      timestamp: DateTime.now(),
+      replyToId: msg.id,
+      replyToContent: newContent,
+    );
+    SocketService.sendMessage(editCmd.toJson()..['recipientId'] = _peerIp);
+  }
+
+  Future<void> deleteMessageForMe(String messageId) async {
+    final index = _messages.indexWhere((m) => m.id == messageId);
+    if (index == -1) return;
+
+    _messages[index].isDeletedForMe = true;
+    await _chatRepository.updateMessage(_peerIp, _messages[index]);
+    notifyListeners();
+  }
+
+  Future<void> deleteMessageForAll(String messageId) async {
+    final index = _messages.indexWhere((m) => m.id == messageId);
+    if (index == -1 || !_isConnected) return;
+
+    final msg = _messages[index];
+    msg.isDeletedForAll = true;
+    
+    await _chatRepository.updateMessage(_peerIp, msg);
+    notifyListeners();
+
+    // Send delete command to peer
+    final delCmd = MessageModel(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      senderId: _localIp,
+      senderName: _userName,
+      content: '[DELETE]',
+      timestamp: DateTime.now(),
+      replyToId: msg.id,
+    );
+    SocketService.sendMessage(delCmd.toJson()..['recipientId'] = _peerIp);
+  }
+
+  Future<void> markAsViewed(String messageId) async {
+    final index = _messages.indexWhere((m) => m.id == messageId);
+    if (index == -1) return;
+
+    final msg = _messages[index];
+    msg.isViewed = true;
+    
+    // physically delete file
+    if (msg.attachmentLocalPath != null) {
+      try {
+        final f = File(msg.attachmentLocalPath!);
+        if (f.existsSync()) f.deleteSync();
+      } catch (_) {}
+    }
+    
+    await _chatRepository.updateMessage(_peerIp, msg);
+    notifyListeners();
+
+    if (_isConnected) {
+      final viewedCmd = MessageModel(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        senderId: _localIp,
+        senderName: _userName,
+        content: '[VIEWED]',
+        timestamp: DateTime.now(),
+        replyToId: msg.id,
+      );
+      SocketService.sendMessage(viewedCmd.toJson()..['recipientId'] = _peerIp);
+    }
   }
 
   void onTyping(String text) {

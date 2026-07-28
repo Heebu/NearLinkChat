@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/message_model.dart';
 import '../models/call_log_model.dart';
+import '../models/chat_settings_model.dart';
 
 class ChatRepository {
   static const String _messageKeyPrefix = 'messages_';
@@ -22,6 +24,27 @@ class ChatRepository {
     }
     
     await prefs.setStringList(key, history);
+  }
+
+  Future<void> updateMessage(String peerIp, MessageModel updatedMessage) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = '$_messageKeyPrefix$peerIp';
+    
+    List<String> history = prefs.getStringList(key) ?? [];
+    bool updated = false;
+
+    for (int i = 0; i < history.length; i++) {
+      final msgMap = jsonDecode(history[i]);
+      if (msgMap['id'] == updatedMessage.id) {
+        history[i] = jsonEncode(updatedMessage.toJson());
+        updated = true;
+        break;
+      }
+    }
+    
+    if (updated) {
+      await prefs.setStringList(key, history);
+    }
   }
 
   Future<void> updateMessageStatus(String peerIp, String messageId, MessageStatus status) async {
@@ -49,9 +72,40 @@ class ChatRepository {
   Future<List<MessageModel>> getChatHistory(String peerIp) async {
     final prefs = await SharedPreferences.getInstance();
     final key = '$_messageKeyPrefix$peerIp';
+    final settings = await getChatSettings(peerIp);
     
     final history = prefs.getStringList(key) ?? [];
-    return history.map((m) => MessageModel.fromJson(jsonDecode(m))).toList();
+    List<MessageModel> messages = history.map((m) => MessageModel.fromJson(jsonDecode(m))).toList();
+    
+    if (settings.disappearingTimerHours > 0) {
+      final now = DateTime.now();
+      final filteredMessages = <MessageModel>[];
+      bool changed = false;
+      
+      for (var msg in messages) {
+        final diff = now.difference(msg.timestamp).inHours;
+        if (diff >= settings.disappearingTimerHours) {
+          changed = true;
+          // Note: if there's an attachment, we should physically delete it. 
+          // However, for simplicity here we just drop it from history.
+          if (msg.attachmentLocalPath != null) {
+            try {
+              final file = File(msg.attachmentLocalPath!);
+              if (file.existsSync()) file.deleteSync();
+            } catch (_) {}
+          }
+        } else {
+          filteredMessages.add(msg);
+        }
+      }
+      
+      if (changed) {
+        messages = filteredMessages;
+        await prefs.setStringList(key, messages.map((m) => jsonEncode(m.toJson())).toList());
+      }
+    }
+    
+    return messages;
   }
 
   Future<List<String>> getRecentPeers() async {
@@ -61,6 +115,22 @@ class ChatRepository {
         .where((k) => k.startsWith(_messageKeyPrefix))
         .map((k) => k.replaceFirst(_messageKeyPrefix, ''))
         .toList();
+  }
+
+  // --- Chat Settings ---
+
+  Future<void> saveChatSettings(String peerIp, ChatSettingsModel settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('chat_settings_$peerIp', jsonEncode(settings.toJson()));
+  }
+
+  Future<ChatSettingsModel> getChatSettings(String peerIp) async {
+    final prefs = await SharedPreferences.getInstance();
+    final data = prefs.getString('chat_settings_$peerIp');
+    if (data != null) {
+      return ChatSettingsModel.fromJson(jsonDecode(data));
+    }
+    return ChatSettingsModel(peerIp: peerIp);
   }
 
   // --- Call History ---
