@@ -6,6 +6,9 @@ import 'package:near_link/ui/screens/splash/splash_view.dart';
 import 'package:near_link/ui/screens/call/incoming_call.dart';
 import 'package:near_link/ui/screens/chat/chat_view.dart';
 import 'package:near_link/core/services/call_service.dart';
+import 'package:near_link/data/repositories/chat_repository.dart';
+import 'package:near_link/data/models/message_model.dart';
+import 'package:near_link/core/services/file_server_service.dart';
 import 'core/constants/light_theme.dart';
 import 'core/services/socket_service.dart';
 
@@ -50,46 +53,71 @@ void main() async {
     }
   });
 
-  // Listen for incoming messages
-  SocketService().messageStream.listen((msg) {
+  // Listen for incoming messages — save to storage even when not on the chat screen
+  final backgroundChatRepo = ChatRepository();
+  SocketService().messageStream.listen((msg) async {
+    // If the user is currently chatting with this sender, ChatViewModel handles it
     if (msg.senderId == SocketService.currentChatPeerIp) return;
-    if (Get.overlayContext == null) return; // Wait for UI to initialize
+
+    // Skip control messages (edits, deletes, viewed confirmations)
+    if (msg.content == '[EDIT]' || msg.content == '[DELETE]' || msg.content == '[VIEWED]') return;
+
+    // Save the message to local storage so it appears when chat is opened
+    await backgroundChatRepo.saveMessage(msg.senderId, msg);
+
+    // Send delivery receipt back to sender
+    SocketService.sendMessage({
+      'type': 'message_delivered',
+      'id': msg.id,
+      'recipientId': msg.senderId,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+    });
+
+    // Download attachment if present
+    if (msg.attachmentName != null && msg.attachmentLocalPath == null) {
+      final downloadedPath = await FileServerService.downloadFile(msg.senderId, msg.attachmentName!);
+      if (downloadedPath != null) {
+        final updatedMsg = MessageModel(
+          id: msg.id,
+          senderId: msg.senderId,
+          senderName: msg.senderName,
+          content: msg.content,
+          timestamp: msg.timestamp,
+          status: msg.status,
+          replyToId: msg.replyToId,
+          replyToContent: msg.replyToContent,
+          replyToSender: msg.replyToSender,
+          attachmentName: msg.attachmentName,
+          attachmentType: msg.attachmentType,
+          attachmentLocalPath: downloadedPath,
+        );
+        await backgroundChatRepo.updateMessage(msg.senderId, updatedMsg);
+      }
+    }
+
+    // Show notification snackbar at top
+    if (Get.overlayContext == null) return;
 
     try {
-      scaffoldMessengerKey.currentState?.showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const Icon(Icons.message, color: Colors.greenAccent),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(msg.senderName, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
-                    Text(msg.content, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          behavior: SnackBarBehavior.floating,
-          margin: const EdgeInsets.all(10),
-          backgroundColor: Colors.black87,
-          duration: const Duration(seconds: 4),
-          action: SnackBarAction(
-            label: "REPLY",
-            textColor: Colors.greenAccent,
-            onPressed: () {
-              Get.to(() => ChatView(peerIp: msg.senderId, peerName: msg.senderName));
-            },
-          ),
-        ),
+      Get.snackbar(
+        msg.senderName,
+        msg.content,
+        snackPosition: SnackPosition.TOP,
+        backgroundColor: Colors.black87,
+        colorText: Colors.white,
+        margin: const EdgeInsets.all(10),
+        borderRadius: 12,
+        icon: const Icon(Icons.message, color: Colors.greenAccent),
+        duration: const Duration(seconds: 3),
+        animationDuration: const Duration(milliseconds: 400),
+        forwardAnimationCurve: Curves.easeOutBack,
+        onTap: (_) {
+          Get.back(); // dismiss the snackbar
+          Get.to(() => ChatView(peerIp: msg.senderId, peerName: msg.senderName));
+        },
       );
     } catch (e) {
-      // Ignore snackbar errors if UI is not fully ready or in background
-      debugPrint("Could not show snackbar: $e");
+      debugPrint("Could not show notification: $e");
     }
   });
 
