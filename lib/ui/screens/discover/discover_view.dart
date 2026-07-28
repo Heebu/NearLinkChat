@@ -89,7 +89,9 @@ class DiscoveryView extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.white10),
       ),
-      child: ListTile(
+      child: Material(
+        color: Colors.transparent,
+        child: ListTile(
         contentPadding: const EdgeInsets.all(16),
         leading: CircleAvatar(
           backgroundColor: AppColors.primary.withOpacity(0.1),
@@ -125,11 +127,12 @@ class DiscoveryView extends StatelessWidget {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => ChatView(peerIp: peer["ip"]!),
+                  builder: (_) => ChatView(peerIp: peer["ip"]!, peerName: peer["name"]),
                 ),
               );
             },
           ),
+        ),
         ),
       ),
     ).animate().fade().slideX(delay: (100 * index).ms);

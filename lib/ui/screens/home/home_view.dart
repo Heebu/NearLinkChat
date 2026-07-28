@@ -245,7 +245,9 @@ class HomeView extends StackedView<HomeViewModel> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.white10),
       ),
-      child: ListTile(
+      child: Material(
+        color: Colors.transparent,
+        child: ListTile(
         leading: CircleAvatar(
           backgroundColor: AppColors.primary.withOpacity(0.1),
           child: Text(
@@ -259,7 +261,8 @@ class HomeView extends StackedView<HomeViewModel> {
         ),
         subtitle: Text(peer['ip'] ?? "", style: const TextStyle(color: Colors.grey, fontSize: 12)),
         trailing: const Icon(Icons.chevron_right, color: Colors.white24),
-        onTap: () => viewModel.connectToPeer(context, peer['ip']!),
+        onTap: () => viewModel.connectToPeer(context, peer['ip']!, peer['name']),
+        ),
       ),
     ).animate().fade(delay: (100 * index).ms).slideX();
   }

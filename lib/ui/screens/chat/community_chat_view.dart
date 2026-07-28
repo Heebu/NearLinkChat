@@ -23,25 +23,30 @@ class CommunityChatView extends StatelessWidget {
             icon: const Icon(Icons.arrow_back_ios, color: Colors.white),
             onPressed: () => Navigator.of(context).pop(),
           ),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                "Community Room",
-                style: GoogleFonts.poppins(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 18,
+          title: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "Community Room",
+                  style: GoogleFonts.poppins(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 18,
+                  ),
                 ),
-              ),
-              Text(
-                model.isConnected ? "Everyone on Wi-Fi" : "Offline",
-                style: GoogleFonts.poppins(
-                  color: model.isConnected ? AppColors.success : Colors.grey,
-                  fontSize: 12,
+                Text(
+                  model.isConnected ? "Everyone on Wi-Fi" : "Offline",
+                  style: GoogleFonts.poppins(
+                    color: model.isConnected ? AppColors.success : Colors.grey,
+                    fontSize: 12,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           actions: [
             const Padding(

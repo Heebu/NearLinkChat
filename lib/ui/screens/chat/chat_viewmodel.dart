@@ -63,8 +63,9 @@ class ChatViewModel extends BaseViewModel {
 
   Future<void> connectToPeer(String peerIp) async {
     _peerIp = peerIp;
+    SocketService.currentChatPeerIp = peerIp;
     Logger.log("Opening chat for $_peerIp...");
-    
+
     await _fetchLocalIp();
     await _loadUserName();
     await _loadChatHistory();
@@ -129,6 +130,7 @@ class ChatViewModel extends BaseViewModel {
   @override
   void dispose() {
     _messageSubscription?.cancel();
+    SocketService.currentChatPeerIp = null;
     super.dispose();
   }
 }

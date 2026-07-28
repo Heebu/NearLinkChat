@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_background_service/flutter_background_service.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../../../core/constants/app_color.dart';
+import '../../../core/services/background_service.dart';
+import '../../../core/services/socket_service.dart';
 import '../../../logic/managers/connection_manager.dart';
 import '../home/home_view.dart';
 
@@ -19,6 +23,26 @@ class _SplashViewState extends State<SplashView> {
 
   Future<void> _initApp() async {
     await Future.delayed(const Duration(seconds: 2)); // splash duration
+
+    // Request permissions before starting network services
+    await [
+      Permission.location,
+      Permission.nearbyWifiDevices,
+      Permission.notification,
+    ].request();
+
+    // Initialize services now that permissions are (hopefully) granted
+    await initializeBackgroundService();
+    await SocketService().init();
+    await ConnectionManager.initialize();
+
+    // Get local IP from the UI isolate (reliable) and push it to the
+    // background isolate (where NetworkInterface.list() can return empty).
+    final localIp = await SocketService().getLocalIp();
+    if (localIp != null) {
+      FlutterBackgroundService().invoke('set_local_ip', {'ip': localIp});
+    }
+
     final mode = await ConnectionManager.detectMode();
 
     if (!mounted) return;

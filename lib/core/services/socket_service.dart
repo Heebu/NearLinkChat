@@ -87,10 +87,11 @@ class SocketService {
   }
 
   void sendCallRequest(String peerIp) async {
-    final localIp = await _getLocalIp();
+    final localIp = await getLocalIp();
     sendMessage({
       'type': 'call',
-      'from': localIp ?? 'Unknown',
+      'fromIp': localIp ?? 'Unknown',
+      'fromName': deviceName,
       'callId': DateTime.now().millisecondsSinceEpoch.toString(),
     });
   }
@@ -137,6 +138,12 @@ class SocketService {
     return _lastConnectedPeer;
   }
 
+  /// Cache of seen message hashes to prevent echo loops in mesh/dual connections
+  static final Set<String> _seenMessages = {};
+
+  /// IP of the peer currently being chatted with (to suppress duplicate in-app notifications)
+  static String? currentChatPeerIp;
+
   // ---------------------------------------------------------------------------
   // Initialization
   // ---------------------------------------------------------------------------
@@ -173,6 +180,14 @@ class SocketService {
             try {
               final msg = jsonDecode(raw);
               if (msg is Map<String, dynamic>) {
+                // Prevent Echo Loops / Duplicates
+                final msgId = "${msg['senderId'] ?? ''}_${msg['type']}_${msg['timestamp'] ?? ''}_${msg['content']?.hashCode ?? ''}";
+                if (msgId.length > 10 && _seenMessages.contains(msgId)) {
+                  continue; // Already processed this message!
+                }
+                _seenMessages.add(msgId);
+                if (_seenMessages.length > 500) _seenMessages.clear(); // keep memory low
+
                 // If it's a join message, record the name
                 if (msg['type'] == 'join') {
                   _connectedPeerNames[addr] = msg['name'] ?? 'Unknown';
@@ -184,7 +199,7 @@ class SocketService {
 
                 if (_instance._isServiceMode) {
                   if (msg['type'] == 'message') {
-                    FlutterBackgroundService().invoke('incoming_message', msg);
+                    _instance._invokeEvent('incoming_message', msg);
                     _instance._showNotification(
                       msg['senderName'] ?? 'Unknown',
                       msg['content'] ?? 'New Message',
@@ -194,8 +209,10 @@ class SocketService {
                              msg['type'] == 'offer' || 
                              msg['type'] == 'answer' || 
                              msg['type'] == 'candidate' || 
-                             msg['type'] == 'hangup') {
-                    FlutterBackgroundService().invoke('incoming_call', msg);
+                             msg['type'] == 'hangup' ||
+                             msg['type'] == 'call_reject' ||
+                             msg['type'] == 'call_end') {
+                    _instance._invokeEvent('incoming_call', msg);
                     if (msg['type'] == 'call') {
                       _instance._showNotification(
                         'Incoming Call',
@@ -211,13 +228,14 @@ class SocketService {
               _onMessageHandler?.call({'type': 'raw', 'data': raw});
             }
 
-            // Re-broadcast to others if host
-            if (_server != null) {
-              for (final other in _clients) {
-                if (other != client) {
-                  other.write(raw + "\n");
-                }
+            // Re-broadcast to others in our mesh
+            for (final other in _clients) {
+              if (other != client) {
+                other.write(raw + "\n");
               }
+            }
+            if (_clientSocket != null && _clientSocket != client) {
+              _clientSocket!.write(raw + "\n");
             }
           }
           buffer.clear();
@@ -248,7 +266,7 @@ class SocketService {
   Future<void> startServer() async {
     if (!_isServiceMode) {
       // In UI Mode, delegate to background service
-      FlutterBackgroundService().invoke('start_server');
+      _instance._invokeEvent('start_server');
       return;
     }
 
@@ -259,7 +277,7 @@ class SocketService {
         return;
       }
       _server = await ServerSocket.bind(InternetAddress.anyIPv4, tcpPort);
-      _hostIP = await _getLocalIp(); // Use actual IP, not 0.0.0.0
+      _hostIP = await getLocalIp(); // Use actual IP, not 0.0.0.0
       Logger.log("📡 Server started at $_hostIP:$tcpPort");
 
       _server!.listen((client) {
@@ -284,7 +302,7 @@ class SocketService {
   /// Broadcast current connection state from background isolate to UI isolate.
   void _broadcastStateUpdate() {
     if (!_isServiceMode) return;
-    FlutterBackgroundService().invoke('state_update', {
+    _instance._invokeEvent('state_update', {
       'isHost': _server != null,
       'isConnected': _clients.isNotEmpty || _clientSocket != null,
       'lastPeer': _lastConnectedPeer,
@@ -328,7 +346,7 @@ class SocketService {
 
   Future<void> connectToHost(String hostIp, {int port = tcpPort}) async {
     if (!_isServiceMode) {
-      FlutterBackgroundService().invoke('connect_to_host', {
+      _instance._invokeEvent('connect_to_host', {
         'ip': hostIp,
         'port': port,
       });
@@ -355,7 +373,7 @@ class SocketService {
       _handleIncomingData2(_clientSocket!);
 
       // Notify UI of success
-      FlutterBackgroundService().invoke('connection_result', {
+      _instance._invokeEvent('connection_result', {
         'status': 'connected',
         'ip': hostIp,
       });
@@ -366,7 +384,7 @@ class SocketService {
       _connectionController.add('connect_failed');
 
       // Notify UI of failure
-      FlutterBackgroundService().invoke('connection_result', {
+      _instance._invokeEvent('connection_result', {
         'status': 'failed',
         'ip': hostIp,
         'error': e.toString(),
@@ -379,20 +397,31 @@ class SocketService {
   // ---------------------------------------------------------------------------
 
   static Future<void> sendMessage(Map<String, dynamic> payload) async {
+    // Ensure every message has a unique identity for echo prevention
+    payload['senderId'] ??= await _instance.getLocalIp() ?? 'unknown';
+    payload['timestamp'] ??= DateTime.now().millisecondsSinceEpoch.toString();
+    
     if (!_instance._isServiceMode) {
-      FlutterBackgroundService().invoke('send_message', payload);
+      _instance._invokeEvent('send_message', payload);
       return;
     }
 
     final data = jsonEncode(payload) + "\n";
     try {
-      if (_server != null) {
-        for (final client in _clients) {
-          client.write(data);
-        }
-      } else {
-        _clientSocket?.write(data);
+      // Remember we sent this so we don't echo it if it bounces back
+      final msgId = "${payload['senderId'] ?? ''}_${payload['type']}_${payload['timestamp'] ?? ''}_${payload['content']?.hashCode ?? ''}";
+      if (msgId.length > 10) _seenMessages.add(msgId);
+
+      // Send to all connected sockets
+      final Set<Socket> sentSockets = {};
+      for (final client in _clients) {
+        client.write(data);
+        sentSockets.add(client);
       }
+      if (_clientSocket != null && !sentSockets.contains(_clientSocket)) {
+        _clientSocket!.write(data);
+      }
+      
       Logger.log("📤 Sent message: $payload");
     } catch (e) {
       Logger.log("❌ Send error: $e");
@@ -451,18 +480,20 @@ class SocketService {
 
   void startDiscovery() async {
     if (!_instance._isServiceMode) {
-      FlutterBackgroundService().invoke('start_discovery');
+      _instance._invokeEvent('start_discovery');
       return;
     }
 
     try {
       // Cache local IP for self-filtering
-      _cachedLocalIp = await _getLocalIp();
+      _cachedLocalIp = await getLocalIp();
 
       // Use a SEPARATE socket for discovery (not the voice UDP socket)
       _discoverySocket ??= await RawDatagramSocket.bind(
         InternetAddress.anyIPv4,
         udpDiscoveryPort,
+        reuseAddress: true,
+        reusePort: true,
       );
       _discoverySocket!.broadcastEnabled = true;
 
@@ -481,7 +512,7 @@ class SocketService {
               if (senderIp != _cachedLocalIp) {
                 final peer = {"ip": senderIp, "name": msg["name"] ?? "Unknown"};
                 if (_instance._isServiceMode) {
-                  FlutterBackgroundService().invoke('discovery_update', peer);
+                  _instance._invokeEvent('discovery_update', peer);
                 }
                 _discoveredPeersController.add(Map<String, String>.from(peer));
               }
@@ -493,19 +524,47 @@ class SocketService {
       // Broadcast our presence every 3 seconds
       _discoveryTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
         // Refresh cached IP periodically
-        _cachedLocalIp = await _getLocalIp();
+        _cachedLocalIp = await getLocalIp();
+
+        // Can't broadcast if we don't have a local IP yet
+        if (_cachedLocalIp == null) {
+          Logger.log("⚠️ No local IP yet, skipping discovery broadcast.");
+          return;
+        }
+
         final payload = jsonEncode({
           "type": "discovery",
           "name": deviceName,
-          "ip": _cachedLocalIp ?? "0.0.0.0",
+          "ip": _cachedLocalIp,
           "time": DateTime.now().toIso8601String(),
         });
 
-        _discoverySocket!.send(
-          utf8.encode(payload),
-          InternetAddress("255.255.255.255"),
-          udpDiscoveryPort,
-        );
+        final data = utf8.encode(payload);
+
+        // 1. Global Broadcast
+        try {
+          _discoverySocket!.send(
+            data,
+            InternetAddress("255.255.255.255"),
+            udpDiscoveryPort,
+          );
+        } catch (e) {
+          Logger.log("⚠️ Global broadcast failed: $e");
+        }
+
+        // 2. Subnet Broadcast (more reliable on modern routers)
+        final subnetBroadcast = _getSubnetBroadcast(_cachedLocalIp!);
+        if (subnetBroadcast != "255.255.255.255") {
+          try {
+            _discoverySocket!.send(
+              data,
+              InternetAddress(subnetBroadcast),
+              udpDiscoveryPort,
+            );
+          } catch (e) {
+            Logger.log("⚠️ Subnet broadcast failed: $e");
+          }
+        }
       });
     } catch (e) {
       Logger.log("❌ Discovery error: $e");
@@ -514,7 +573,7 @@ class SocketService {
 
   void stopDiscovery() {
     if (!_instance._isServiceMode) {
-      FlutterBackgroundService().invoke('stop_discovery');
+      _instance._invokeEvent('stop_discovery');
       return;
     }
 
@@ -523,24 +582,62 @@ class SocketService {
     Logger.log("🛑 Discovery stopped.");
   }
 
-  /// Helper to get local IP — prefers WiFi/WLAN interfaces
-  Future<String?> _getLocalIp() async {
-    final interfaces = await NetworkInterface.list(type: InternetAddressType.IPv4);
-    // Prefer wlan/wifi interfaces
-    for (final iface in interfaces) {
-      if (iface.name.toLowerCase().contains('wlan') ||
-          iface.name.toLowerCase().contains('wifi') ||
-          iface.name.toLowerCase().contains('ap')) {
+  /// Calculates the subnet broadcast address (assuming a standard /24 home network)
+  String _getSubnetBroadcast(String ip) {
+    final parts = ip.split('.');
+    if (parts.length == 4) {
+      return '${parts[0]}.${parts[1]}.${parts[2]}.255';
+    }
+    return "255.255.255.255";
+  }
+
+  /// Called by the UI isolate to push the known local IP into the background isolate.
+  void setLocalIp(String ip) {
+    _cachedLocalIp = ip;
+  }
+
+  /// Helper to get local IP — prefers WiFi/WLAN interfaces.
+  /// Public so the UI isolate can call it and push the result to the background.
+  Future<String?> getLocalIp() async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      Logger.log("📶 Network interfaces: ${interfaces.map((i) => '${i.name}:${i.addresses.map((a) => a.address).join(',')}').join(' | ')}");
+
+      // Prefer wlan/wifi interfaces
+      for (final iface in interfaces) {
+        final name = iface.name.toLowerCase();
+        if (name.contains('wlan') || name.contains('wifi') ||
+            name.contains('ap') || name.contains('rmnet') == false) {
+          for (final addr in iface.addresses) {
+            if (!addr.isLoopback && addr.address.startsWith('192.168')) {
+              return addr.address;
+            }
+          }
+        }
+      }
+      // Second pass: any 192.168.x.x address
+      for (final iface in interfaces) {
+        for (final addr in iface.addresses) {
+          if (addr.address.startsWith('192.168')) return addr.address;
+        }
+      }
+      // Third pass: any 10.x.x.x address (some hotspots)
+      for (final iface in interfaces) {
+        for (final addr in iface.addresses) {
+          if (addr.address.startsWith('10.')) return addr.address;
+        }
+      }
+      // Last resort: any non-loopback IPv4
+      for (final iface in interfaces) {
         for (final addr in iface.addresses) {
           if (!addr.isLoopback) return addr.address;
         }
       }
-    }
-    // Fallback to any non-loopback
-    for (final iface in interfaces) {
-      for (final addr in iface.addresses) {
-        if (!addr.isLoopback) return addr.address;
-      }
+    } catch (e) {
+      Logger.log("❌ Error getting local IP: $e");
     }
     return null;
   }
@@ -575,11 +672,21 @@ class SocketService {
   }
 
   bool _isServiceMode = false;
+  ServiceInstance? _serviceInstance;
 
-  Future<void> init({bool isServiceMode = false}) async {
+  void _invokeEvent(String method, [Map<String, dynamic>? arg]) {
+    if (_isServiceMode) {
+      _serviceInstance?.invoke(method, arg);
+    } else {
+      FlutterBackgroundService().invoke(method, arg);
+    }
+  }
+
+  Future<void> init({bool isServiceMode = false, ServiceInstance? serviceInstance}) async {
     if (_initialized) return;
     _initialized = true;
     _isServiceMode = isServiceMode;
+    _serviceInstance = serviceInstance;
 
     if (_isServiceMode) {
       // BACKGROUND MODE
@@ -594,13 +701,12 @@ class SocketService {
       await startServer();
 
       // Setup UI -> Background Listeners
-      final service = FlutterBackgroundService();
-      service.on('send_message').listen((event) {
+      _serviceInstance?.on('send_message').listen((event) {
         if (event != null) sendMessage(event);
       });
-      service.on('start_discovery').listen((_) => startDiscovery());
-      service.on('stop_discovery').listen((_) => stopDiscovery());
-      service.on('start_server').listen((_) => startServer());
+      _serviceInstance?.on('start_discovery').listen((_) => startDiscovery());
+      _serviceInstance?.on('stop_discovery').listen((_) => stopDiscovery());
+      _serviceInstance?.on('start_server').listen((_) => startServer());
     } else {
       // UI MODE (Proxy)
       // Listen to Background -> UI Events

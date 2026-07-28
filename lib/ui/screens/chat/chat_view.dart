@@ -4,11 +4,13 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:stacked/stacked.dart';
 import '../../../core/constants/app_color.dart';
 import '../../../data/models/message_model.dart';
+import '../call/call_view.dart';
 import 'chat_viewmodel.dart';
 
 class ChatView extends StatelessWidget {
   final String peerIp;
-  const ChatView({super.key, required this.peerIp});
+  final String? peerName;
+  const ChatView({super.key, required this.peerIp, this.peerName});
 
   @override
   Widget build(BuildContext context) {
@@ -26,11 +28,15 @@ class ChatView extends StatelessWidget {
               Navigator.of(context).pop();
             },
           ),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          title: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                peerIp,
+                peerName ?? peerIp,
                 style: GoogleFonts.poppins(
                   color: Colors.white,
                   fontWeight: FontWeight.w600,
@@ -46,10 +52,18 @@ class ChatView extends StatelessWidget {
               ),
             ],
           ),
-          actions: [
+        ),
+        actions: [
             IconButton(
               icon: const Icon(Icons.call, color: AppColors.primary),
-              onPressed: () {},
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => CallView(peerIp: peerIp, peerName: peerName),
+                  ),
+                );
+              },
             ),
             IconButton(
               icon: const Icon(Icons.more_vert, color: Colors.white),

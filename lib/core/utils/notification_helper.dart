@@ -32,7 +32,6 @@ class NotificationHelper {
       case NotificationType.warning:
         return Colors.orange.shade700;
       case NotificationType.info:
-      default:
         return Colors.blue.shade700;
     }
   }

@@ -15,6 +15,8 @@ class CallService {
   
   StreamSubscription? _signalingSubscription;
 
+  bool get isBusy => _pc != null || _localStream != null;
+
   // Empty ICE servers: LAN-only, no STUN/TURN needed.
   final Map<String, dynamic> _iceServers = {
     "iceServers": []
@@ -233,5 +235,19 @@ class CallService {
     } catch (e) {
       Logger.log("Hangup error: $e");
     }
+  }
+
+  void toggleMute(bool isMuted) {
+    if (_localStream != null) {
+      for (var track in _localStream!.getAudioTracks()) {
+        track.enabled = !isMuted;
+      }
+      Logger.log(isMuted ? "Microphone muted" : "Microphone unmuted");
+    }
+  }
+
+  void toggleSpeaker(bool isSpeakerOn) {
+    Helper.setSpeakerphoneOn(isSpeakerOn);
+    Logger.log(isSpeakerOn ? "Speakerphone ON" : "Speakerphone OFF");
   }
 }

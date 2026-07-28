@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:near_link/core/services/socket_service.dart';
 import 'call_view.dart';
 
 class IncomingCallScreen extends StatelessWidget {
   final String callerName;
+  final String callerIp;
   final String callId;
 
   const IncomingCallScreen({
     super.key,
     required this.callerName,
+    required this.callerIp,
     required this.callId,
   });
 
@@ -29,7 +32,10 @@ class IncomingCallScreen extends StatelessWidget {
                 FloatingActionButton(
                   heroTag: 'decline',
                   backgroundColor: Colors.red,
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () {
+                    SocketService().rejectCall();
+                    Navigator.pop(context);
+                  },
                   child: const Icon(Icons.call_end),
                 ),
                 const SizedBox(width: 40),
@@ -40,7 +46,7 @@ class IncomingCallScreen extends StatelessWidget {
                     Navigator.pushReplacement(
                       context,
                       MaterialPageRoute(
-                        builder: (context) => CallView(peerIp: callerName),
+                        builder: (context) => CallView(peerIp: callerIp, peerName: callerName, isIncoming: true),
                       ),
                     );
                   },

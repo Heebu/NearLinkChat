@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:stacked/stacked.dart';
 import '../../../core/services/socket_service.dart';
@@ -17,8 +18,13 @@ class CallViewModel extends BaseViewModel {
   bool isCalling = false;
   bool isReceiving = false;
   bool isInCall = false;
+  bool isMuted = false;
+  bool isSpeakerOn = false;
   bool _wasConnected = false;
   String callStatus = "Initializing...";
+  VoidCallback? onCallEndedCallback;
+  bool _isDisposed = false;
+  bool _hasFinalized = false;
 
   Timer? _timer;
   int _callSeconds = 0;
@@ -28,9 +34,10 @@ class CallViewModel extends BaseViewModel {
     return "$minutes:$seconds";
   }
 
-  Future<void> initConnection(String ip, {bool isIncoming = false}) async {
+  Future<void> initConnection(String ip, {bool isIncoming = false, VoidCallback? onCallEnded}) async {
     peerIp = ip;
     isReceiving = isIncoming;
+    onCallEndedCallback = onCallEnded;
     notifyListeners();
 
     final status = await Permission.microphone.request();
@@ -52,6 +59,12 @@ class CallViewModel extends BaseViewModel {
     _socketService.rawMessageStream.listen((msg) {
       if (msg['type'] == 'call_accepted' && isCalling) {
         _startWebRTCCall();
+      } else if (msg['type'] == 'call_reject' && isCalling) {
+        callStatus = "Call Rejected";
+        notifyListeners();
+        Future.delayed(const Duration(seconds: 2), () {
+          _finalizeCall();
+        });
       }
     });
 
@@ -64,13 +77,14 @@ class CallViewModel extends BaseViewModel {
 
   void _handleCallState(String state) {
     callStatus = state;
-    if (state.contains('connected')) {
+    final lowerState = state.toLowerCase();
+    if (lowerState.contains('connected')) {
       isInCall = true;
       isCalling = false;
       isReceiving = false;
       _wasConnected = true;
       _startCallTimer();
-    } else if (state == 'ended' || state.contains('closed') || state.contains('failed')) {
+    } else if (lowerState == 'ended' || lowerState.contains('closed') || lowerState.contains('failed')) {
       _finalizeCall();
     }
     notifyListeners();
@@ -84,6 +98,7 @@ class CallViewModel extends BaseViewModel {
     } catch (e) {
       callStatus = "WebRTC Error: $e";
       notifyListeners();
+      _callService.hangUp();
     }
   }
 
@@ -96,21 +111,35 @@ class CallViewModel extends BaseViewModel {
 
   void acceptCall() {
     _socketService.acceptCall();
+    isReceiving = false;
     callStatus = "Waiting for connection...";
     notifyListeners();
   }
 
+  void toggleMute() {
+    isMuted = !isMuted;
+    _callService.toggleMute(isMuted);
+    notifyListeners();
+  }
+
+  void toggleSpeaker() {
+    isSpeakerOn = !isSpeakerOn;
+    _callService.toggleSpeaker(isSpeakerOn);
+    notifyListeners();
+  }
+
   void rejectCall() {
-    _finalizeCall();
     _callService.hangUp();
   }
 
   void endCall() {
-    _finalizeCall();
     _callService.hangUp();
   }
 
   void _finalizeCall() async {
+    if (_hasFinalized) return;
+    _hasFinalized = true;
+
     if (peerIp != null) {
       final log = CallLogModel(
         peerIp: peerIp!,
@@ -128,6 +157,10 @@ class CallViewModel extends BaseViewModel {
     isCalling = false;
     isReceiving = false;
     notifyListeners();
+
+    if (!_isDisposed) {
+      onCallEndedCallback?.call();
+    }
   }
 
   void _startCallTimer() {
@@ -148,6 +181,7 @@ class CallViewModel extends BaseViewModel {
 
   @override
   void dispose() {
+    _isDisposed = true;
     _stopCallTimer();
     _callService.dispose();
     super.dispose();

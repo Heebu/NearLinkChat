@@ -125,7 +125,7 @@ class HomeViewModel extends BaseViewModel {
     });
   }
 
-  void connectToPeer(BuildContext context, String ip) async {
+  void connectToPeer(BuildContext context, String ip, [String? name]) async {
     _connectionStatus = "Connecting...";
     notifyListeners();
     try {
@@ -133,7 +133,7 @@ class HomeViewModel extends BaseViewModel {
       if (!context.mounted) return;
       Navigator.push(
         context,
-        MaterialPageRoute(builder: (context) => ChatView(peerIp: ip)),
+        MaterialPageRoute(builder: (context) => ChatView(peerIp: ip, peerName: name)),
       );
     } catch (e) {
       _connectionStatus = "Connection failed";

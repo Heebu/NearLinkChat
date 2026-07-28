@@ -4,25 +4,26 @@ import 'call_viewmodel.dart';
 
 class CallView extends StatelessWidget {
   final String peerIp;
+  final String? peerName;
   final bool isIncoming;
 
-  const CallView({super.key, required this.peerIp, this.isIncoming = false});
+  const CallView({super.key, required this.peerIp, this.peerName, this.isIncoming = false});
 
   @override
   Widget build(BuildContext context) {
     return ViewModelBuilder<CallViewModel>.reactive(
       viewModelBuilder: () => CallViewModel(),
       onViewModelReady: (model) {
-        model.initConnection(peerIp, isIncoming: isIncoming);
+        model.initConnection(peerIp, isIncoming: isIncoming, onCallEnded: () => Navigator.of(context).pop());
       },
       builder: (context, model, child) => Scaffold(
         backgroundColor: Colors.white,
         appBar: AppBar(
           title: Text(
             model.isInCall
-                ? "In Call with $peerIp"
+                ? "In Call with ${peerName ?? peerIp}"
                 : model.isCalling
-                ? "Calling $peerIp..."
+                ? "Calling ${peerName ?? peerIp}..."
                 : model.isReceiving
                 ? "Incoming Call"
                 : "Initializing...",
@@ -67,16 +68,34 @@ class CallView extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 40),
-            ElevatedButton.icon(
-              icon: const Icon(Icons.call_end),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                padding:
-                const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-              ),
-              onPressed: model.endCall,
-              label: const Text("End Call", style: TextStyle(fontSize: 18)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  icon: Icon(model.isMuted ? Icons.mic_off : Icons.mic),
+                  color: model.isMuted ? Colors.red : Colors.grey[700],
+                  iconSize: 32,
+                  onPressed: model.toggleMute,
+                ),
+                const SizedBox(width: 20),
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.call_end),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red,
+                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                  ),
+                  onPressed: model.endCall,
+                  label: const Text("End Call", style: TextStyle(fontSize: 18, color: Colors.white)),
+                ),
+                const SizedBox(width: 20),
+                IconButton(
+                  icon: Icon(model.isSpeakerOn ? Icons.volume_up : Icons.volume_down),
+                  color: model.isSpeakerOn ? Colors.blue : Colors.grey[700],
+                  iconSize: 32,
+                  onPressed: model.toggleSpeaker,
+                ),
+              ],
             ),
           ],
         ),

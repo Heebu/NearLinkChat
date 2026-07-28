@@ -46,7 +46,9 @@ Future<void> initializeBackgroundService() async {
 
 @pragma('vm:entry-point')
 void onStart(ServiceInstance service) async {
-  // DartPluginRegistrant.ensureInitialized(); // Not usually needed for newer Flutter
+  // NOTE: Do NOT call DartPluginRegistrant.ensureInitialized() here.
+  // It causes flutter_background_service_android to throw because it detects
+  // it is being initialized in the wrong isolate, which breaks NetworkInterface.
 
   if (service is AndroidServiceInstance) {
     service.on('setAsForeground').listen((event) {
@@ -62,7 +64,7 @@ void onStart(ServiceInstance service) async {
   });
 
   // Initialize SocketService in SERVICE MODE
-  await SocketService().init(isServiceMode: true);
+  await SocketService().init(isServiceMode: true, serviceInstance: service);
 
   // Handle Commands from UI
   service.on('connect_to_host').listen((event) {
@@ -70,6 +72,14 @@ void onStart(ServiceInstance service) async {
       final ip = event['ip'];
       final port = event['port'] ?? 5050;
       SocketService().connectToHost(ip, port: port);
+    }
+  });
+
+  // Listen for local IP sent from UI isolate
+  // (NetworkInterface.list() is unreliable in background isolates)
+  service.on('set_local_ip').listen((event) {
+    if (event != null && event['ip'] != null) {
+      SocketService().setLocalIp(event['ip'] as String);
     }
   });
 
