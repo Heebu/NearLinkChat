@@ -553,7 +553,7 @@ class ChatView extends StatelessWidget {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => Scaffold(
+        builder: (ctx) => Scaffold(
           backgroundColor: Colors.black,
           appBar: AppBar(
             backgroundColor: Colors.black,
@@ -565,8 +565,8 @@ class ChatView extends StatelessWidget {
                   onPressed: () async {
                     try {
                       await Gal.putImage(path);
-                      if (_.mounted) {
-                        ScaffoldMessenger.of(_).showSnackBar(
+                      if (ctx.mounted) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
                           const SnackBar(
                             content: Text('Image saved to gallery'),
                             backgroundColor: Colors.green,
@@ -575,8 +575,8 @@ class ChatView extends StatelessWidget {
                         );
                       }
                     } catch (e) {
-                      if (_.mounted) {
-                        ScaffoldMessenger.of(_).showSnackBar(
+                      if (ctx.mounted) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
                           SnackBar(
                             content: Text('Failed to save: $e'),
                             backgroundColor: Colors.red,
