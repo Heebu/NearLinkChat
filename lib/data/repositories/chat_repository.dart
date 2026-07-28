@@ -69,6 +69,24 @@ class ChatRepository {
     }
   }
 
+  Future<int> getUnreadCount(String peerIp, String localIp) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = '$_messageKeyPrefix$peerIp';
+    
+    final history = prefs.getStringList(key) ?? [];
+    int count = 0;
+    for (var m in history) {
+      try {
+        final msgMap = jsonDecode(m);
+        // It's unread if sent by them and we haven't marked it read
+        if (msgMap['senderId'] != localIp && msgMap['status'] != 'read') {
+          count++;
+        }
+      } catch (_) {}
+    }
+    return count;
+  }
+
   Future<List<MessageModel>> getChatHistory(String peerIp) async {
     final prefs = await SharedPreferences.getInstance();
     final key = '$_messageKeyPrefix$peerIp';

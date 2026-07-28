@@ -18,6 +18,9 @@ class HomeViewModel extends BaseViewModel {
   List<Map<String, String>> _discoveredPeers = [];
   List<Map<String, String>> get discoveredPeers => _discoveredPeers;
 
+  Map<String, int> _unreadCounts = {};
+  int getUnreadCount(String peerIp) => _unreadCounts[peerIp] ?? 0;
+
   bool _isConnected = false;
   bool get isConnected => _isConnected;
 
@@ -32,6 +35,7 @@ class HomeViewModel extends BaseViewModel {
 
   StreamSubscription? _socketSubscription;
   StreamSubscription? _discoverySubscription;
+  StreamSubscription? _messageSubscription;
 
   HomeViewModel() {
     _fetchLocalIp();
@@ -50,9 +54,21 @@ class HomeViewModel extends BaseViewModel {
     _discoverySubscription = _socketService.discoveredPeersStream.listen((peer) {
       if (!_discoveredPeers.any((p) => p["ip"] == peer["ip"])) {
         _discoveredPeers.add(peer);
-        notifyListeners();
+        updateUnreadCounts();
       }
     });
+    
+    updateUnreadCounts();
+  }
+
+  Future<void> updateUnreadCounts() async {
+    for (var peer in _discoveredPeers) {
+      final ip = peer['ip'];
+      if (ip != null) {
+        _unreadCounts[ip] = await _chatRepository.getUnreadCount(ip, _localIp);
+      }
+    }
+    notifyListeners();
   }
 
   Future<void> _showNameDialog(BuildContext context) async {
@@ -123,6 +139,12 @@ class HomeViewModel extends BaseViewModel {
       }
       notifyListeners();
     });
+
+    _messageSubscription = _socketService.rawMessageStream.listen((event) {
+      if (event['type'] == 'message' || event['type'] == 'message_read') {
+        updateUnreadCounts();
+      }
+    });
   }
 
   void connectToPeer(BuildContext context, String ip, [String? name]) async {
@@ -131,10 +153,11 @@ class HomeViewModel extends BaseViewModel {
     try {
       await _socketService.connectToHost(ip);
       if (!context.mounted) return;
-      Navigator.push(
+      await Navigator.push(
         context,
         MaterialPageRoute(builder: (context) => ChatView(peerIp: ip, peerName: name)),
       );
+      updateUnreadCounts();
     } catch (e) {
       _connectionStatus = "Connection failed";
       notifyListeners();
@@ -180,6 +203,7 @@ class HomeViewModel extends BaseViewModel {
   void dispose() {
     _socketSubscription?.cancel();
     _discoverySubscription?.cancel();
+    _messageSubscription?.cancel();
     _socketService.stopDiscovery();
     super.dispose();
   }

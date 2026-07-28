@@ -105,12 +105,16 @@ class ChatSettingsView extends StatelessWidget {
                                       return Container(
                                         width: 80,
                                         margin: const EdgeInsets.only(right: 8),
-                                        decoration: BoxDecoration(
-                                          image: DecorationImage(
-                                            image: FileImage(File(msg.attachmentLocalPath!)),
-                                            fit: BoxFit.cover,
-                                          ),
+                                        child: ClipRRect(
                                           borderRadius: BorderRadius.circular(8),
+                                          child: Image.file(
+                                            File(msg.attachmentLocalPath!),
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (context, error, stackTrace) => Container(
+                                              color: Colors.black26,
+                                              child: const Icon(Icons.broken_image, color: Colors.grey),
+                                            ),
+                                          ),
                                         ),
                                       );
                                     } else {

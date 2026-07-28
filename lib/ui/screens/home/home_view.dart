@@ -24,54 +24,64 @@ class HomeView extends StackedView<HomeViewModel> {
       backgroundColor: AppColors.darkBackground,
       body: SafeArea(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-              child: _buildHeader(context, viewModel),
-            ),
-            
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: _buildStatusCard(viewModel),
-            ),
-            
-            const SizedBox(height: 20),
-            
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: _buildCommunityRoomCard(context, viewModel),
-            ),
-            
-            const SizedBox(height: 30),
-            
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text(
-                "Users on your Wi-Fi",
-                style: GoogleFonts.poppins(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
-              ).animate().fade().slideX(),
-            ),
-            
-            const SizedBox(height: 16),
-            
             Expanded(
-              child: viewModel.discoveredPeers.isEmpty
-                  ? _buildEmptyState()
-                  : ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      itemCount: viewModel.discoveredPeers.length,
-                      itemBuilder: (context, index) {
-                        final peer = viewModel.discoveredPeers[index];
-                        return _buildPeerTile(context, viewModel, peer, index);
-                      },
+              child: CustomScrollView(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                          child: _buildHeader(context, viewModel),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: _buildStatusCard(viewModel),
+                        ),
+                        const SizedBox(height: 20),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: _buildCommunityRoomCard(context, viewModel),
+                        ),
+                        const SizedBox(height: 30),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Text(
+                            "Users on your Wi-Fi",
+                            style: GoogleFonts.poppins(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ).animate().fade().slideX(),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                     ),
+                  ),
+                  if (viewModel.discoveredPeers.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: _buildEmptyState(),
+                    )
+                  else
+                    SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          final peer = viewModel.discoveredPeers[index];
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: _buildPeerTile(context, viewModel, peer, index),
+                          );
+                        },
+                        childCount: viewModel.discoveredPeers.length,
+                      ),
+                    ),
+                ],
+              ),
             ),
-            
             if (viewModel.isConnected)
               _buildBottomActionOverlay(context, viewModel),
           ],
@@ -238,6 +248,8 @@ class HomeView extends StackedView<HomeViewModel> {
   }
 
   Widget _buildPeerTile(BuildContext context, HomeViewModel viewModel, Map<String, String> peer, int index) {
+    final unreadCount = viewModel.getUnreadCount(peer['ip'] ?? '');
+    
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -260,7 +272,19 @@ class HomeView extends StackedView<HomeViewModel> {
           style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w500),
         ),
         subtitle: Text(peer['ip'] ?? "", style: const TextStyle(color: Colors.grey, fontSize: 12)),
-        trailing: const Icon(Icons.chevron_right, color: Colors.white24),
+        trailing: unreadCount > 0
+            ? Container(
+                padding: const EdgeInsets.all(8),
+                decoration: const BoxDecoration(
+                  color: AppColors.primary,
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  unreadCount > 99 ? '99+' : unreadCount.toString(),
+                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              )
+            : const Icon(Icons.chevron_right, color: Colors.white24),
         onTap: () => viewModel.connectToPeer(context, peer['ip']!, peer['name']),
         ),
       ),

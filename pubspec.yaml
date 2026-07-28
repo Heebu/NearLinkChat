@@ -57,7 +57,7 @@ dependencies:
   url_launcher: ^6.3.2
   any_link_preview: ^3.0.3
   flutter_linkify: ^6.0.0
-
+  open_filex: ^4.7.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

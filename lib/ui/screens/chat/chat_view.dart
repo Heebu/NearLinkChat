@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter_linkify/flutter_linkify.dart';
 import 'package:linkify/linkify.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:any_link_preview/any_link_preview.dart';
 import '../../widgets/audio_player_widget.dart';
 import 'package:stacked/stacked.dart';
@@ -82,10 +83,6 @@ class ChatView extends StatelessWidget {
                   ),
                 );
               },
-            ),
-            IconButton(
-              icon: const Icon(Icons.more_vert, color: Colors.white),
-              onPressed: () {},
             ),
           ],
         ),
@@ -344,30 +341,48 @@ class ChatView extends StatelessWidget {
                               child: Icon(Icons.visibility_off, color: Colors.grey, size: 40),
                             ),
                           )
-                        : ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.file(
-                              File(msg.attachmentLocalPath!),
-                              width: 200,
-                              fit: BoxFit.cover,
+                        : GestureDetector(
+                            onTap: () => _showFullScreenImage(context, msg.attachmentLocalPath!),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.file(
+                                File(msg.attachmentLocalPath!),
+                                width: 200,
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) => const SizedBox(
+                                  width: 200, 
+                                  height: 200, 
+                                  child: Center(child: Icon(Icons.broken_image, color: Colors.grey, size: 40)),
+                                ),
+                              ),
                             ),
                           )),
               )
             else if (msg.attachmentLocalPath != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8.0),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.insert_drive_file, color: isMe ? Colors.white : AppColors.primary),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(msg.attachmentName ?? "Attachment", 
-                        style: TextStyle(color: isMe ? Colors.white : Colors.white70),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                child: InkWell(
+                  onTap: () => OpenFilex.open(msg.attachmentLocalPath!),
+                  child: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.black26,
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                  ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.insert_drive_file, color: isMe ? Colors.white : AppColors.primary),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(msg.attachmentName ?? "Attachment", 
+                            style: TextStyle(color: isMe ? Colors.white : Colors.white70),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             const SizedBox(height: 4),
@@ -503,13 +518,38 @@ class ChatView extends StatelessWidget {
           backgroundColor: Colors.black,
           appBar: AppBar(backgroundColor: Colors.black, elevation: 0),
           body: Center(
-            child: Image.file(File(msg.attachmentLocalPath!)),
+            child: InteractiveViewer(
+              child: Image.file(
+                File(msg.attachmentLocalPath!),
+                errorBuilder: (context, error, stackTrace) => const Icon(Icons.broken_image, color: Colors.white, size: 64),
+              ),
+            ),
           ),
         ),
       ),
     ).then((_) {
       model.markAsViewed(msg.id);
     });
+  }
+
+  void _showFullScreenImage(BuildContext context, String path) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(backgroundColor: Colors.black, elevation: 0),
+          body: Center(
+            child: InteractiveViewer(
+              child: Image.file(
+                File(path),
+                errorBuilder: (context, error, stackTrace) => const Icon(Icons.broken_image, color: Colors.white, size: 64),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -558,44 +598,87 @@ class _ChatInputAreaState extends State<_ChatInputArea> {
 
   void _showImagePreview(String path) {
     bool isViewOnce = false;
-    showDialog(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          backgroundColor: AppColors.darkSurface,
-          title: const Text("Send Image", style: TextStyle(color: Colors.white)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Image.file(File(path), height: 200, fit: BoxFit.cover),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text("View Once", style: TextStyle(color: Colors.white)),
-                  Switch(
-                    value: isViewOnce,
-                    onChanged: (val) => setState(() => isViewOnce = val),
-                    activeColor: AppColors.primary,
+    final TextEditingController captionController = TextEditingController();
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => StatefulBuilder(
+          builder: (context, setState) => Scaffold(
+            backgroundColor: Colors.black,
+            appBar: AppBar(
+              backgroundColor: Colors.black,
+              iconTheme: const IconThemeData(color: Colors.white),
+            ),
+            body: Column(
+              children: [
+                Expanded(
+                  child: InteractiveViewer(
+                    child: Image.file(
+                      File(path),
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) => const Center(
+                        child: Icon(Icons.broken_image, color: Colors.grey, size: 64),
+                      ),
+                    ),
                   ),
-                ],
-              ),
-            ],
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  color: Colors.black,
+                  child: Row(
+                    children: [
+                      IconButton(
+                        onPressed: () {
+                          setState(() {
+                            isViewOnce = !isViewOnce;
+                          });
+                        },
+                        icon: Icon(
+                          isViewOnce ? Icons.looks_one : Icons.looks_one_outlined,
+                          color: isViewOnce ? AppColors.primary : Colors.white,
+                        ),
+                        tooltip: "View Once",
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: captionController,
+                          style: const TextStyle(color: Colors.white),
+                          decoration: InputDecoration(
+                            hintText: "Add a caption...",
+                            hintStyle: const TextStyle(color: Colors.white54),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(24),
+                              borderSide: BorderSide.none,
+                            ),
+                            filled: true,
+                            fillColor: AppColors.darkSurface,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      CircleAvatar(
+                        backgroundColor: AppColors.primary,
+                        child: IconButton(
+                          icon: const Icon(Icons.send, color: Colors.white, size: 20),
+                          onPressed: () {
+                            widget.onSend(
+                              captionController.text.trim(),
+                              attachmentPath: path,
+                              attachmentType: 'image',
+                              isViewOnce: isViewOnce,
+                            );
+                            Navigator.pop(context);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text("Cancel"),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-              onPressed: () {
-                widget.onSend("", attachmentPath: path, attachmentType: 'image', isViewOnce: isViewOnce);
-                Navigator.pop(context);
-              },
-              child: const Text("Send", style: TextStyle(color: Colors.white)),
-            ),
-          ],
         ),
       ),
     );

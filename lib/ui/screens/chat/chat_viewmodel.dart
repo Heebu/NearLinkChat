@@ -235,7 +235,9 @@ class ChatViewModel extends BaseViewModel {
     notifyListeners();
 
     // Send to peer
-    SocketService.sendMessage(messageModel.toJson());
+    final payload = messageModel.toJson();
+    payload.remove('attachmentLocalPath');
+    SocketService.sendMessage(payload);
 
     Logger.log("Message sent: $text");
   }
