@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:gal/gal.dart';
 import 'package:stacked/stacked.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/repositories/chat_repository.dart';
@@ -140,9 +141,28 @@ class ChatViewModel extends BaseViewModel {
              attachmentName: msg.attachmentName,
              attachmentType: msg.attachmentType,
              attachmentLocalPath: downloadedPath,
+             isViewOnce: msg.isViewOnce,
+             isViewed: msg.isViewed,
            );
            // Update message with downloaded path
            await _chatRepository.saveMessage(_peerIp, msg); // overwrite
+
+           // Auto-save to device (skip voice notes and view-once)
+           if (msg.attachmentType != 'audio' && !msg.isViewOnce) {
+             try {
+               if (msg.attachmentType == 'image') {
+                 // Save images to gallery
+                 await Gal.putImage(downloadedPath);
+               } else {
+                 // Copy other files to Downloads folder
+                 final downloadsDir = Directory('/storage/emulated/0/Download');
+                 if (await downloadsDir.exists()) {
+                   final destPath = '${downloadsDir.path}/${msg.attachmentName}';
+                   await File(downloadedPath).copy(destPath);
+                 }
+               }
+             } catch (_) {}
+           }
         }
       }
 

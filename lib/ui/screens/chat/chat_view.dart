@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
@@ -10,6 +11,7 @@ import 'package:linkify/linkify.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:any_link_preview/any_link_preview.dart';
+import 'package:gal/gal.dart';
 import '../../widgets/audio_player_widget.dart';
 import 'package:stacked/stacked.dart';
 import '../../../core/constants/app_color.dart';
@@ -342,7 +344,7 @@ class ChatView extends StatelessWidget {
                             ),
                           )
                         : GestureDetector(
-                            onTap: () => _showFullScreenImage(context, msg.attachmentLocalPath!),
+                            onTap: () => _showFullScreenImage(context, msg.attachmentLocalPath!, isReceived: !isMe),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(12),
                               child: Image.file(
@@ -511,34 +513,81 @@ class ChatView extends StatelessWidget {
   }
 
   void _showViewOnceImage(BuildContext context, ChatViewModel model, MessageModel msg) {
+    // Read file bytes BEFORE navigating so we can delete immediately
+    final file = File(msg.attachmentLocalPath!);
+    Uint8List? imageBytes;
+    try {
+      imageBytes = file.readAsBytesSync();
+    } catch (_) {}
+
+    // Mark as viewed immediately (deletes the file)
+    model.markAsViewed(msg.id);
+
+    if (imageBytes == null) return;
+
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => Scaffold(
           backgroundColor: Colors.black,
-          appBar: AppBar(backgroundColor: Colors.black, elevation: 0),
+          appBar: AppBar(
+            backgroundColor: Colors.black,
+            elevation: 0,
+            title: const Text('View Once', style: TextStyle(color: Colors.white70, fontSize: 14)),
+            centerTitle: true,
+          ),
           body: Center(
             child: InteractiveViewer(
-              child: Image.file(
-                File(msg.attachmentLocalPath!),
+              child: Image.memory(
+                imageBytes!,
                 errorBuilder: (context, error, stackTrace) => const Icon(Icons.broken_image, color: Colors.white, size: 64),
               ),
             ),
           ),
         ),
       ),
-    ).then((_) {
-      model.markAsViewed(msg.id);
-    });
+    );
   }
 
-  void _showFullScreenImage(BuildContext context, String path) {
+  void _showFullScreenImage(BuildContext context, String path, {bool isReceived = false}) {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => Scaffold(
           backgroundColor: Colors.black,
-          appBar: AppBar(backgroundColor: Colors.black, elevation: 0),
+          appBar: AppBar(
+            backgroundColor: Colors.black,
+            elevation: 0,
+            actions: [
+              if (isReceived)
+                IconButton(
+                  icon: const Icon(Icons.download, color: Colors.white),
+                  onPressed: () async {
+                    try {
+                      await Gal.putImage(path);
+                      if (_.mounted) {
+                        ScaffoldMessenger.of(_).showSnackBar(
+                          const SnackBar(
+                            content: Text('Image saved to gallery'),
+                            backgroundColor: Colors.green,
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (_.mounted) {
+                        ScaffoldMessenger.of(_).showSnackBar(
+                          SnackBar(
+                            content: Text('Failed to save: $e'),
+                            backgroundColor: Colors.red,
+                          ),
+                        );
+                      }
+                    }
+                  },
+                ),
+            ],
+          ),
           body: Center(
             child: InteractiveViewer(
               child: Image.file(
