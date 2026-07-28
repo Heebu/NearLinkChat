@@ -18,14 +18,12 @@ class CommunityChatViewModel extends BaseViewModel {
   final List<MessageModel> _messages = [];
   List<MessageModel> get messages => _messages;
 
+  MessageModel? _replyingTo;
+  MessageModel? get replyingTo => _replyingTo;
+
   StreamSubscription? _messageSubscription;
   StreamSubscription? _connectionSubscription;
   StreamSubscription? _messageStatusSubscription;
-  StreamSubscription? _typingSubscription;
-
-  final Set<String> _typingUsers = {};
-  List<String> get typingUsers => _typingUsers.toList();
-  Timer? _typingDebounceTimer;
 
   bool _isConnected = false;
   bool get isConnected => _isConnected;
@@ -80,19 +78,6 @@ class CommunityChatViewModel extends BaseViewModel {
       }
     });
 
-    _typingSubscription = _socketService.typingStream.listen((event) {
-      // In community, any typing event not from us is tracked
-      if (event['senderId'] != null && event['senderId'] != _localIp) {
-        final senderName = event['senderName'] ?? connectedPeers[event['senderId']] ?? 'Someone';
-        if (event['isTyping'] == true) {
-          _typingUsers.add(senderName);
-        } else {
-          _typingUsers.remove(senderName);
-        }
-        notifyListeners();
-      }
-    });
-
     _isConnected = SocketService.isActive;
     _connectionSubscription = _socketService.connectionStream.listen((event) {
       _isConnected = SocketService.isActive;
@@ -119,47 +104,40 @@ class CommunityChatViewModel extends BaseViewModel {
       senderName: _userName,
       content: text,
       timestamp: DateTime.now(),
+      replyToId: _replyingTo?.id,
+      replyToContent: _replyingTo?.content,
+      replyToSender: _replyingTo?.senderName,
     );
 
     // Add locally
     _messages.insert(0, messageModel);
     _chatRepository.saveMessage("COMMUNITY_ROOM", messageModel);
+    _replyingTo = null;
     notifyListeners();
 
     // Broadcast via SocketService
     await SocketService.sendMessage(messageModel.toJson());
   }
 
-  void onTyping(String text) {
-    if (!SocketService.isActive) return;
-    
-    // Send typing = true
-    SocketService.sendMessage({
-      'type': 'typing',
-      'senderId': _localIp,
-      'senderName': _userName,
-      'isTyping': true,
-    });
+  void startReply(MessageModel msg) {
+    _replyingTo = msg;
+    notifyListeners();
+  }
 
-    // Debounce to send typing = false
-    if (_typingDebounceTimer?.isActive ?? false) _typingDebounceTimer!.cancel();
-    _typingDebounceTimer = Timer(const Duration(seconds: 2), () {
-      SocketService.sendMessage({
-        'type': 'typing',
-        'senderId': _localIp,
-        'senderName': _userName,
-        'isTyping': false,
-      });
-    });
+  void cancelReply() {
+    _replyingTo = null;
+    notifyListeners();
+  }
+
+  void onTyping(String text) {
+    // Disabled in community chat
   }
 
   @override
   void dispose() {
-    _typingDebounceTimer?.cancel();
     _messageSubscription?.cancel();
     _connectionSubscription?.cancel();
     _messageStatusSubscription?.cancel();
-    _typingSubscription?.cancel();
     super.dispose();
   }
 }

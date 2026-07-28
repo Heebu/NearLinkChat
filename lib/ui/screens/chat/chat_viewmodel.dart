@@ -25,6 +25,9 @@ class ChatViewModel extends BaseViewModel {
   final List<MessageModel> _messages = [];
   List<MessageModel> get messages => _messages;
 
+  MessageModel? _replyingTo;
+  MessageModel? get replyingTo => _replyingTo;
+
   StreamSubscription? _messageSubscription;
   StreamSubscription? _messageStatusSubscription;
   StreamSubscription? _typingSubscription;
@@ -150,6 +153,9 @@ class ChatViewModel extends BaseViewModel {
       senderName: _userName,
       content: text,
       timestamp: DateTime.now(),
+      replyToId: _replyingTo?.id,
+      replyToContent: _replyingTo?.content,
+      replyToSender: _replyingTo?.senderName,
     );
 
     // Save to local storage
@@ -157,12 +163,23 @@ class ChatViewModel extends BaseViewModel {
 
     // Add to local list immediately
     _messages.insert(0, messageModel);
+    _replyingTo = null;
     notifyListeners();
 
     // Send to peer
     SocketService.sendMessage(messageModel.toJson());
 
     Logger.log("Message sent: $text");
+  }
+
+  void startReply(MessageModel msg) {
+    _replyingTo = msg;
+    notifyListeners();
+  }
+
+  void cancelReply() {
+    _replyingTo = null;
+    notifyListeners();
   }
 
   void onTyping(String text) {

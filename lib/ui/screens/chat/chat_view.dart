@@ -102,7 +102,7 @@ class ChatView extends StatelessWidget {
                       itemBuilder: (context, index) {
                         final msg = model.messages[index];
                         final isMe = msg.senderId == model.localIp;
-                        return _buildMessageBubble(context, msg, isMe, index);
+                        return _buildMessageBubble(context, msg, isMe, index, model);
                       },
                     ),
             ),
@@ -117,6 +117,36 @@ class ChatView extends StatelessWidget {
                   ).animate().fade().slideX(begin: -0.1, end: 0, duration: 200.ms),
                 ),
               ),
+            if (model.replyingTo != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                color: AppColors.darkSurface.withOpacity(0.9),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            "Replying to ${model.replyingTo!.senderName}",
+                            style: GoogleFonts.poppins(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 12),
+                          ),
+                          Text(
+                            model.replyingTo!.content,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white70, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.grey, size: 20),
+                      onPressed: model.cancelReply,
+                    ),
+                  ],
+                ),
+              ),
             _buildInputArea(context, model),
           ],
         ),
@@ -124,9 +154,22 @@ class ChatView extends StatelessWidget {
     );
   }
 
-  Widget _buildMessageBubble(BuildContext context, MessageModel msg, bool isMe, int index) {
-    return Align(
-      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+  Widget _buildMessageBubble(BuildContext context, MessageModel msg, bool isMe, int index, ChatViewModel model) {
+    return Dismissible(
+      key: ValueKey(msg.id),
+      direction: DismissDirection.startToEnd,
+      confirmDismiss: (direction) async {
+        model.startReply(msg);
+        return false; // Don't actually dismiss the bubble
+      },
+      background: Container(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.only(left: 20),
+        color: Colors.transparent,
+        child: const Icon(Icons.reply, color: AppColors.primary),
+      ),
+      child: Align(
+        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -156,6 +199,31 @@ class ChatView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (msg.replyToContent != null)
+              Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.black.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(8),
+                  border: const Border(left: BorderSide(color: AppColors.primary, width: 3)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      msg.replyToSender ?? 'Unknown',
+                      style: GoogleFonts.poppins(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 11),
+                    ),
+                    Text(
+                      msg.replyToContent!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
             Text(
               msg.content,
               style: GoogleFonts.poppins(
@@ -190,6 +258,7 @@ class ChatView extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     ).animate().fade().slideY(begin: 0.2, end: 0, duration: 300.ms);
   }

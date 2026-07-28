@@ -81,19 +81,38 @@ class CommunityChatView extends StatelessWidget {
                       itemBuilder: (context, index) {
                         final msg = model.messages[index];
                         final isMe = msg.senderId == model.localIp;
-                        return _buildGroupMessageBubble(context, msg, isMe, index);
+                        return _buildGroupMessageBubble(context, msg, isMe, index, model);
                       },
                     ),
             ),
-            if (model.typingUsers.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    "${model.typingUsers.length == 1 ? model.typingUsers.first : 'Several people'} ${model.typingUsers.length == 1 ? 'is' : 'are'} typing...",
-                    style: GoogleFonts.poppins(color: Colors.grey, fontSize: 12, fontStyle: FontStyle.italic),
-                  ).animate().fade().slideX(begin: -0.1, end: 0, duration: 200.ms),
+            if (model.replyingTo != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                color: AppColors.darkSurface.withOpacity(0.9),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            "Replying to ${model.replyingTo!.senderName}",
+                            style: GoogleFonts.poppins(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 12),
+                          ),
+                          Text(
+                            model.replyingTo!.content,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white70, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.grey, size: 20),
+                      onPressed: model.cancelReply,
+                    ),
+                  ],
                 ),
               ),
             _buildInputArea(context, model),
@@ -120,10 +139,23 @@ class CommunityChatView extends StatelessWidget {
     );
   }
 
-  Widget _buildGroupMessageBubble(BuildContext context, MessageModel msg, bool isMe, int index) {
-    return Align(
-      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
+  Widget _buildGroupMessageBubble(BuildContext context, MessageModel msg, bool isMe, int index, CommunityChatViewModel model) {
+    return Dismissible(
+      key: ValueKey(msg.id),
+      direction: DismissDirection.startToEnd,
+      confirmDismiss: (direction) async {
+        model.startReply(msg);
+        return false;
+      },
+      background: Container(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.only(left: 20),
+        color: Colors.transparent,
+        child: const Icon(Icons.reply, color: AppColors.primary),
+      ),
+      child: Align(
+        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
         margin: const EdgeInsets.symmetric(vertical: 6),
         child: Column(
           crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -151,10 +183,32 @@ class CommunityChatView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    msg.content,
-                    style: GoogleFonts.poppins(color: Colors.white, fontSize: 15),
-                  ),
+                  if (msg.replyToContent != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.2),
+                        borderRadius: BorderRadius.circular(8),
+                        border: const Border(left: BorderSide(color: AppColors.primary, width: 3)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            msg.replyToSender ?? 'Unknown',
+                            style: GoogleFonts.poppins(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 11),
+                          ),
+                          Text(
+                            msg.replyToContent!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white70, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                  _buildMessageText(msg.content),
                   const SizedBox(height: 4),
                   Row(
                     mainAxisSize: MainAxisSize.min,
@@ -183,13 +237,33 @@ class CommunityChatView extends StatelessWidget {
           ],
         ),
       ),
+      ),
     ).animate().fade().slideY(begin: 0.1, end: 0);
+  }
+
+  Widget _buildMessageText(String content) {
+    final words = content.split(' ');
+    return RichText(
+      text: TextSpan(
+        style: GoogleFonts.poppins(color: Colors.white, fontSize: 15),
+        children: words.map((word) {
+          if (word.startsWith('@') && word.length > 1) {
+            return TextSpan(
+              text: '$word ',
+              style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold),
+            );
+          }
+          return TextSpan(text: '$word ');
+        }).toList(),
+      ),
+    );
   }
 
   Widget _buildInputArea(BuildContext context, CommunityChatViewModel model) {
     return _CommunityInputArea(
       onSend: model.sendMessage,
       onTyping: model.onTyping,
+      onlineUsers: model.connectedPeers,
     );
   }
 
@@ -257,7 +331,8 @@ class CommunityChatView extends StatelessWidget {
 class _CommunityInputArea extends StatefulWidget {
   final void Function(String) onSend;
   final void Function(String) onTyping;
-  const _CommunityInputArea({required this.onSend, required this.onTyping});
+  final Map<String, String> onlineUsers;
+  const _CommunityInputArea({required this.onSend, required this.onTyping, required this.onlineUsers});
 
   @override
   State<_CommunityInputArea> createState() => _CommunityInputAreaState();
@@ -265,9 +340,61 @@ class _CommunityInputArea extends StatefulWidget {
 
 class _CommunityInputAreaState extends State<_CommunityInputArea> {
   final _controller = TextEditingController();
+  
+  String? _mentionQuery;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onTextChanged);
+  }
+
+  void _onTextChanged() {
+    final text = _controller.text;
+    final selection = _controller.selection;
+    if (selection.isValid && selection.baseOffset > 0) {
+      final textBeforeCursor = text.substring(0, selection.baseOffset);
+      final words = textBeforeCursor.split(' ');
+      final lastWord = words.last;
+      
+      if (lastWord.startsWith('@')) {
+        setState(() {
+          _mentionQuery = lastWord.substring(1).toLowerCase();
+        });
+        return;
+      }
+    }
+    if (_mentionQuery != null) {
+      setState(() {
+        _mentionQuery = null;
+      });
+    }
+  }
+
+  void _insertMention(String name) {
+    final text = _controller.text;
+    final selection = _controller.selection;
+    if (!selection.isValid || selection.baseOffset <= 0) return;
+    
+    final textBeforeCursor = text.substring(0, selection.baseOffset);
+    final textAfterCursor = text.substring(selection.baseOffset);
+    
+    final words = textBeforeCursor.split(' ');
+    words.removeLast();
+    
+    final newTextBeforeCursor = '${words.join(' ')} @$name ';
+    _controller.value = TextEditingValue(
+      text: newTextBeforeCursor + textAfterCursor,
+      selection: TextSelection.collapsed(offset: newTextBeforeCursor.length),
+    );
+    setState(() {
+      _mentionQuery = null;
+    });
+  }
 
   @override
   void dispose() {
+    _controller.removeListener(_onTextChanged);
     _controller.dispose();
     super.dispose();
   }
@@ -282,13 +409,43 @@ class _CommunityInputAreaState extends State<_CommunityInputArea> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      color: AppColors.darkSurface,
-      child: SafeArea(
-        child: Row(
-          children: [
-            Expanded(
+    List<String> suggestedUsers = [];
+    if (_mentionQuery != null) {
+      final allNames = widget.onlineUsers.values.where((n) => n.isNotEmpty).toSet().toList();
+      suggestedUsers = allNames.where((n) => n.toLowerCase().contains(_mentionQuery!)).toList();
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (suggestedUsers.isNotEmpty)
+          Container(
+            color: AppColors.darkSurface,
+            constraints: const BoxConstraints(maxHeight: 150),
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: suggestedUsers.length,
+              itemBuilder: (context, index) {
+                final name = suggestedUsers[index];
+                return ListTile(
+                  leading: CircleAvatar(
+                    radius: 12,
+                    backgroundColor: AppColors.primary,
+                    child: Text(name[0].toUpperCase(), style: const TextStyle(fontSize: 12, color: Colors.white)),
+                  ),
+                  title: Text(name, style: const TextStyle(color: Colors.white, fontSize: 14)),
+                  onTap: () => _insertMention(name),
+                );
+              },
+            ),
+          ),
+        Container(
+          padding: const EdgeInsets.all(16),
+          color: AppColors.darkSurface,
+          child: SafeArea(
+            child: Row(
+              children: [
+                Expanded(
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 decoration: BoxDecoration(
@@ -316,6 +473,8 @@ class _CommunityInputAreaState extends State<_CommunityInputArea> {
           ],
         ),
       ),
+      ),
+      ],
     );
   }
 }

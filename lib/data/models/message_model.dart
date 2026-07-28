@@ -7,6 +7,10 @@ class MessageModel {
   final String content;
   final DateTime timestamp;
   MessageStatus status;
+  
+  final String? replyToId;
+  final String? replyToContent;
+  final String? replyToSender;
 
   MessageModel({
     required this.id,
@@ -15,6 +19,9 @@ class MessageModel {
     required this.content,
     required this.timestamp,
     this.status = MessageStatus.sent,
+    this.replyToId,
+    this.replyToContent,
+    this.replyToSender,
   });
 
   factory MessageModel.fromJson(Map<String, dynamic> json) => MessageModel(
@@ -27,6 +34,9 @@ class MessageModel {
       (e) => e.toString() == 'MessageStatus.${json['status']}',
       orElse: () => MessageStatus.sent,
     ),
+    replyToId: json['replyToId']?.toString(),
+    replyToContent: json['replyToContent']?.toString(),
+    replyToSender: json['replyToSender']?.toString(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -37,5 +47,8 @@ class MessageModel {
     'content': content,
     'timestamp': timestamp.toIso8601String(),
     'status': status.name,
+    if (replyToId != null) 'replyToId': replyToId,
+    if (replyToContent != null) 'replyToContent': replyToContent,
+    if (replyToSender != null) 'replyToSender': replyToSender,
   };
 }
