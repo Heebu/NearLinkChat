@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:record/record.dart';
+import 'package:path_provider/path_provider.dart';
+import '../../widgets/audio_player_widget.dart';
 import 'package:stacked/stacked.dart';
 import '../../../core/constants/app_color.dart';
 import '../../../data/models/message_model.dart';
@@ -208,7 +213,27 @@ class CommunityChatView extends StatelessWidget {
                         ],
                       ),
                     ),
-                  _buildMessageText(msg.content),
+                  if (msg.content.isNotEmpty)
+                    _buildMessageText(msg.content),
+                  if (msg.attachmentType == 'audio' && msg.attachmentLocalPath != null)
+                    AudioPlayerWidget(audioPath: msg.attachmentLocalPath!, isMe: isMe)
+                  else if (msg.attachmentLocalPath != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8.0),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.insert_drive_file, color: isMe ? Colors.white : AppColors.primary),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(msg.attachmentName ?? "Attachment", 
+                              style: TextStyle(color: isMe ? Colors.white : Colors.white70),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   const SizedBox(height: 4),
                   Row(
                     mainAxisSize: MainAxisSize.min,
@@ -261,7 +286,8 @@ class CommunityChatView extends StatelessWidget {
 
   Widget _buildInputArea(BuildContext context, CommunityChatViewModel model) {
     return _CommunityInputArea(
-      onSend: model.sendMessage,
+      onSend: (text, {attachmentPath, attachmentType}) => 
+          model.sendMessage(text, attachmentPath: attachmentPath, attachmentType: attachmentType),
       onTyping: model.onTyping,
       onlineUsers: model.connectedPeers,
     );
@@ -329,7 +355,7 @@ class CommunityChatView extends StatelessWidget {
 }
 
 class _CommunityInputArea extends StatefulWidget {
-  final void Function(String) onSend;
+  final void Function(String text, {String? attachmentPath, String? attachmentType}) onSend;
   final void Function(String) onTyping;
   final Map<String, String> onlineUsers;
   const _CommunityInputArea({required this.onSend, required this.onTyping, required this.onlineUsers});
@@ -340,6 +366,8 @@ class _CommunityInputArea extends StatefulWidget {
 
 class _CommunityInputAreaState extends State<_CommunityInputArea> {
   final _controller = TextEditingController();
+  final _audioRecorder = AudioRecorder();
+  bool _isRecording = false;
   
   String? _mentionQuery;
 
@@ -396,6 +424,7 @@ class _CommunityInputAreaState extends State<_CommunityInputArea> {
   void dispose() {
     _controller.removeListener(_onTextChanged);
     _controller.dispose();
+    _audioRecorder.dispose();
     super.dispose();
   }
 
@@ -404,6 +433,36 @@ class _CommunityInputAreaState extends State<_CommunityInputArea> {
     if (text.isNotEmpty) {
       widget.onSend(text);
       _controller.clear();
+    }
+  }
+
+  Future<void> _pickFile() async {
+    FilePickerResult? result = await FilePicker.pickFiles();
+    if (result != null && result.files.single.path != null) {
+      widget.onSend("", attachmentPath: result.files.single.path, attachmentType: 'file');
+    }
+  }
+
+  Future<void> _startRecording() async {
+    if (await _audioRecorder.hasPermission()) {
+      final dir = await getApplicationDocumentsDirectory();
+      final path = '${dir.path}/audio_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _audioRecorder.start(const RecordConfig(), path: path);
+      setState(() {
+        _isRecording = true;
+      });
+    }
+  }
+
+  Future<void> _stopRecording() async {
+    if (_isRecording) {
+      final path = await _audioRecorder.stop();
+      setState(() {
+        _isRecording = false;
+      });
+      if (path != null) {
+        widget.onSend("", attachmentPath: path, attachmentType: 'audio');
+      }
     }
   }
 
@@ -445,6 +504,10 @@ class _CommunityInputAreaState extends State<_CommunityInputArea> {
           child: SafeArea(
             child: Row(
               children: [
+                IconButton(
+                  icon: const Icon(Icons.attach_file, color: AppColors.primary),
+                  onPressed: _pickFile,
+                ),
                 Expanded(
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -466,9 +529,22 @@ class _CommunityInputAreaState extends State<_CommunityInputArea> {
               ),
             ),
             const SizedBox(width: 8),
-            IconButton(
-              icon: const Icon(Icons.send, color: AppColors.primary),
-              onPressed: _send,
+            Container(
+              decoration: BoxDecoration(
+                color: _isRecording ? Colors.red : AppColors.primary,
+                shape: BoxShape.circle,
+              ),
+              child: GestureDetector(
+                onLongPress: _startRecording,
+                onLongPressUp: _stopRecording,
+                child: IconButton(
+                  icon: Icon(
+                    _isRecording ? Icons.mic : Icons.send, 
+                    color: Colors.white, size: 20
+                  ),
+                  onPressed: _isRecording ? null : _send,
+                ),
+              ),
             ),
           ],
         ),

@@ -12,6 +12,10 @@ class MessageModel {
   final String? replyToContent;
   final String? replyToSender;
 
+  final String? attachmentName;
+  final String? attachmentType; // 'image', 'audio', 'file'
+  final String? attachmentLocalPath;
+
   MessageModel({
     required this.id,
     required this.senderId,
@@ -22,6 +26,9 @@ class MessageModel {
     this.replyToId,
     this.replyToContent,
     this.replyToSender,
+    this.attachmentName,
+    this.attachmentType,
+    this.attachmentLocalPath,
   });
 
   factory MessageModel.fromJson(Map<String, dynamic> json) => MessageModel(
@@ -37,6 +44,9 @@ class MessageModel {
     replyToId: json['replyToId']?.toString(),
     replyToContent: json['replyToContent']?.toString(),
     replyToSender: json['replyToSender']?.toString(),
+    attachmentName: json['attachmentName']?.toString(),
+    attachmentType: json['attachmentType']?.toString(),
+    attachmentLocalPath: json['attachmentLocalPath']?.toString(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -50,5 +60,8 @@ class MessageModel {
     if (replyToId != null) 'replyToId': replyToId,
     if (replyToContent != null) 'replyToContent': replyToContent,
     if (replyToSender != null) 'replyToSender': replyToSender,
+    if (attachmentName != null) 'attachmentName': attachmentName,
+    if (attachmentType != null) 'attachmentType': attachmentType,
+    if (attachmentLocalPath != null) 'attachmentLocalPath': attachmentLocalPath,
   };
 }

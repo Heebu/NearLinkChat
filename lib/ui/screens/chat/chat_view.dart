@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:record/record.dart';
+import 'package:path_provider/path_provider.dart';
+import '../../widgets/audio_player_widget.dart';
 import 'package:stacked/stacked.dart';
 import '../../../core/constants/app_color.dart';
 import '../../../data/models/message_model.dart';
@@ -224,13 +229,33 @@ class ChatView extends StatelessWidget {
                   ],
                 ),
               ),
-            Text(
-              msg.content,
-              style: GoogleFonts.poppins(
-                color: Colors.white,
-                fontSize: 15,
+            if (msg.content.isNotEmpty)
+              Text(
+                msg.content,
+                style: GoogleFonts.poppins(
+                  color: Colors.white,
+                  fontSize: 15,
+                ),
               ),
-            ),
+            if (msg.attachmentType == 'audio' && msg.attachmentLocalPath != null)
+              AudioPlayerWidget(audioPath: msg.attachmentLocalPath!, isMe: isMe)
+            else if (msg.attachmentLocalPath != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8.0),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.insert_drive_file, color: isMe ? Colors.white : AppColors.primary),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(msg.attachmentName ?? "Attachment", 
+                        style: TextStyle(color: isMe ? Colors.white : Colors.white70),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 4),
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -265,7 +290,8 @@ class ChatView extends StatelessWidget {
 
   Widget _buildInputArea(BuildContext context, ChatViewModel model) {
     return _ChatInputArea(
-      onSend: model.sendMessage,
+      onSend: (text, {attachmentPath, attachmentType}) => 
+          model.sendMessage(text, attachmentPath: attachmentPath, attachmentType: attachmentType),
       onTyping: model.onTyping,
     );
   }
@@ -278,7 +304,7 @@ class ChatView extends StatelessWidget {
 }
 
 class _ChatInputArea extends StatefulWidget {
-  final void Function(String) onSend;
+  final void Function(String text, {String? attachmentPath, String? attachmentType}) onSend;
   final void Function(String) onTyping;
   const _ChatInputArea({required this.onSend, required this.onTyping});
 
@@ -288,10 +314,13 @@ class _ChatInputArea extends StatefulWidget {
 
 class _ChatInputAreaState extends State<_ChatInputArea> {
   final _controller = TextEditingController();
+  final _audioRecorder = AudioRecorder();
+  bool _isRecording = false;
 
   @override
   void dispose() {
     _controller.dispose();
+    _audioRecorder.dispose();
     super.dispose();
   }
 
@@ -300,6 +329,36 @@ class _ChatInputAreaState extends State<_ChatInputArea> {
     if (text.isNotEmpty) {
       widget.onSend(text);
       _controller.clear();
+    }
+  }
+
+  Future<void> _pickFile() async {
+    FilePickerResult? result = await FilePicker.pickFiles();
+    if (result != null && result.files.single.path != null) {
+      widget.onSend("", attachmentPath: result.files.single.path, attachmentType: 'file');
+    }
+  }
+
+  Future<void> _startRecording() async {
+    if (await _audioRecorder.hasPermission()) {
+      final dir = await getApplicationDocumentsDirectory();
+      final path = '${dir.path}/audio_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _audioRecorder.start(const RecordConfig(), path: path);
+      setState(() {
+        _isRecording = true;
+      });
+    }
+  }
+
+  Future<void> _stopRecording() async {
+    if (_isRecording) {
+      final path = await _audioRecorder.stop();
+      setState(() {
+        _isRecording = false;
+      });
+      if (path != null) {
+        widget.onSend("", attachmentPath: path, attachmentType: 'audio');
+      }
     }
   }
 
@@ -312,12 +371,8 @@ class _ChatInputAreaState extends State<_ChatInputArea> {
         child: Row(
           children: [
             IconButton(
-              icon: const Icon(Icons.add_circle, color: AppColors.primary),
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text("Attachments coming soon")),
-                );
-              },
+              icon: const Icon(Icons.attach_file, color: AppColors.primary),
+              onPressed: _pickFile,
             ),
             Expanded(
               child: Container(
@@ -341,13 +396,20 @@ class _ChatInputAreaState extends State<_ChatInputArea> {
             ),
             const SizedBox(width: 8),
             Container(
-              decoration: const BoxDecoration(
-                color: AppColors.primary,
+              decoration: BoxDecoration(
+                color: _isRecording ? Colors.red : AppColors.primary,
                 shape: BoxShape.circle,
               ),
-              child: IconButton(
-                icon: const Icon(Icons.send, color: Colors.white, size: 20),
-                onPressed: _send,
+              child: GestureDetector(
+                onLongPress: _startRecording,
+                onLongPressUp: _stopRecording,
+                child: IconButton(
+                  icon: Icon(
+                    _isRecording ? Icons.mic : Icons.send, 
+                    color: Colors.white, size: 20
+                  ),
+                  onPressed: _isRecording ? null : _send,
+                ),
               ),
             ),
           ],

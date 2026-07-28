@@ -4,6 +4,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../../core/constants/app_color.dart';
 import '../../../core/services/background_service.dart';
 import '../../../core/services/socket_service.dart';
+import '../../../core/services/file_server_service.dart';
 import '../../../logic/managers/connection_manager.dart';
 import '../home/home_view.dart';
 
@@ -34,6 +35,7 @@ class _SplashViewState extends State<SplashView> {
     // Initialize services now that permissions are (hopefully) granted
     await initializeBackgroundService();
     await SocketService().init();
+    await FileServerService.startServer();
     await ConnectionManager.initialize();
 
     // Get local IP from the UI isolate (reliable) and push it to the

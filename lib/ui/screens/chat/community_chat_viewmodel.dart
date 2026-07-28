@@ -4,6 +4,7 @@ import 'package:stacked/stacked.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '/core/services/socket_service.dart';
+import '/core/services/file_server_service.dart';
 import '../../../data/sources/local_data-source.dart';
 
 class CommunityChatViewModel extends BaseViewModel {
@@ -41,9 +42,30 @@ class CommunityChatViewModel extends BaseViewModel {
     notifyListeners();
 
     // Listen for messages
-    _messageSubscription = _socketService.messageStream.listen((msg) {
+    _messageSubscription = _socketService.messageStream.listen((msg) async {
       // Skip our own messages echoed back by the server
       if (msg.senderId == _localIp) return;
+      
+      // Check for attachments and download them
+      if (msg.attachmentName != null && msg.attachmentLocalPath == null) {
+        final downloadedPath = await FileServerService.downloadFile(msg.senderId, msg.attachmentName!);
+        if (downloadedPath != null) {
+           msg = MessageModel(
+             id: msg.id,
+             senderId: msg.senderId,
+             senderName: msg.senderName,
+             content: msg.content,
+             timestamp: msg.timestamp,
+             status: msg.status,
+             replyToId: msg.replyToId,
+             replyToContent: msg.replyToContent,
+             replyToSender: msg.replyToSender,
+             attachmentName: msg.attachmentName,
+             attachmentType: msg.attachmentType,
+             attachmentLocalPath: downloadedPath,
+           );
+        }
+      }
 
       _messages.insert(0, msg);
       
@@ -59,7 +81,7 @@ class CommunityChatViewModel extends BaseViewModel {
         msg.status = MessageStatus.read;
       }
       
-      _chatRepository.saveMessage("COMMUNITY_ROOM", msg);
+      await _chatRepository.saveMessage("COMMUNITY_ROOM", msg);
       notifyListeners();
     });
 
@@ -95,8 +117,13 @@ class CommunityChatViewModel extends BaseViewModel {
     return "Unknown";
   }
 
-  void sendMessage(String text) async {
-    if (text.isEmpty || !SocketService.isActive) return;
+  void sendMessage(String text, {String? attachmentPath, String? attachmentType}) async {
+    if ((text.isEmpty && attachmentPath == null) || !SocketService.isActive) return;
+
+    String? servedFileName;
+    if (attachmentPath != null) {
+      servedFileName = await FileServerService.prepareFileForSending(attachmentPath);
+    }
 
     final messageModel = MessageModel(
       id: DateTime.now().millisecondsSinceEpoch.toString() + _localIp.hashCode.toString(),
@@ -107,6 +134,9 @@ class CommunityChatViewModel extends BaseViewModel {
       replyToId: _replyingTo?.id,
       replyToContent: _replyingTo?.content,
       replyToSender: _replyingTo?.senderName,
+      attachmentName: servedFileName,
+      attachmentType: attachmentType,
+      attachmentLocalPath: attachmentPath, // local sender path
     );
 
     // Add locally

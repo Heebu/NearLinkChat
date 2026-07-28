@@ -5,6 +5,7 @@ import 'package:stacked/stacked.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '/core/services/socket_service.dart';
+import '/core/services/file_server_service.dart';
 import '/core/utils/logger.dart';
 import '../../../data/sources/local_data-source.dart';
 
@@ -87,6 +88,29 @@ class ChatViewModel extends BaseViewModel {
       // Save incoming message to local storage
       await _chatRepository.saveMessage(_peerIp, msg);
       
+      // Check for attachments and download them
+      if (msg.attachmentName != null && msg.attachmentLocalPath == null) {
+        final downloadedPath = await FileServerService.downloadFile(msg.senderId, msg.attachmentName!);
+        if (downloadedPath != null) {
+           msg = MessageModel(
+             id: msg.id,
+             senderId: msg.senderId,
+             senderName: msg.senderName,
+             content: msg.content,
+             timestamp: msg.timestamp,
+             status: msg.status,
+             replyToId: msg.replyToId,
+             replyToContent: msg.replyToContent,
+             replyToSender: msg.replyToSender,
+             attachmentName: msg.attachmentName,
+             attachmentType: msg.attachmentType,
+             attachmentLocalPath: downloadedPath,
+           );
+           // Update message with downloaded path
+           await _chatRepository.saveMessage(_peerIp, msg); // overwrite
+        }
+      }
+
       _messages.insert(0, msg);
       
       // Auto-send read receipt because screen is active
@@ -144,8 +168,13 @@ class ChatViewModel extends BaseViewModel {
     notifyListeners();
   }
 
-  void sendMessage(String text) async {
-    if (text.isEmpty || !_isConnected) return;
+  void sendMessage(String text, {String? attachmentPath, String? attachmentType}) async {
+    if ((text.isEmpty && attachmentPath == null) || !_isConnected) return;
+
+    String? servedFileName;
+    if (attachmentPath != null) {
+      servedFileName = await FileServerService.prepareFileForSending(attachmentPath);
+    }
 
     final messageModel = MessageModel(
       id: DateTime.now().millisecondsSinceEpoch.toString() + _localIp.hashCode.toString(),
@@ -156,6 +185,9 @@ class ChatViewModel extends BaseViewModel {
       replyToId: _replyingTo?.id,
       replyToContent: _replyingTo?.content,
       replyToSender: _replyingTo?.senderName,
+      attachmentName: servedFileName,
+      attachmentType: attachmentType,
+      attachmentLocalPath: attachmentPath, // local sender path
     );
 
     // Save to local storage
