@@ -79,6 +79,7 @@ class ConnectionManager {
       final localIp = await _getLocalIp();
       final userName = await LocalDataSource().getUserName() ?? 'Unknown';
       final payload = MessageModel(
+        id: DateTime.now().millisecondsSinceEpoch.toString() + (localIp ?? 'unknown').hashCode.toString(),
         senderId: localIp ?? '',
         senderName: userName,
         content: message,

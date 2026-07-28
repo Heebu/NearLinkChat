@@ -20,9 +20,17 @@ class CommunityChatViewModel extends BaseViewModel {
 
   StreamSubscription? _messageSubscription;
   StreamSubscription? _connectionSubscription;
+  StreamSubscription? _messageStatusSubscription;
+  StreamSubscription? _typingSubscription;
+
+  final Set<String> _typingUsers = {};
+  List<String> get typingUsers => _typingUsers.toList();
+  Timer? _typingDebounceTimer;
 
   bool _isConnected = false;
   bool get isConnected => _isConnected;
+
+  Map<String, String> get connectedPeers => SocketService.connectedPeers;
 
   Future<void> init() async {
     _localIp = await _getLocalIp();
@@ -40,8 +48,49 @@ class CommunityChatViewModel extends BaseViewModel {
       if (msg.senderId == _localIp) return;
 
       _messages.insert(0, msg);
+      
+      // Auto-send read receipt
+      if (msg.id.isNotEmpty && msg.senderId != _localIp) {
+        SocketService.sendMessage({
+          'type': 'message_read',
+          'id': msg.id,
+          'recipientId': msg.senderId,
+        });
+        
+        // Update local status to read
+        msg.status = MessageStatus.read;
+      }
+      
       _chatRepository.saveMessage("COMMUNITY_ROOM", msg);
       notifyListeners();
+    });
+
+    _messageStatusSubscription = _socketService.messageStatusStream.listen((event) {
+      if (event['recipientId'] == _localIp) {
+        final msgId = event['id'];
+        final isRead = event['type'] == 'message_read';
+        final newStatus = isRead ? MessageStatus.read : MessageStatus.delivered;
+
+        final index = _messages.indexWhere((m) => m.id == msgId);
+        if (index != -1) {
+          _messages[index].status = newStatus;
+          _chatRepository.updateMessageStatus("COMMUNITY_ROOM", msgId, newStatus);
+          notifyListeners();
+        }
+      }
+    });
+
+    _typingSubscription = _socketService.typingStream.listen((event) {
+      // In community, any typing event not from us is tracked
+      if (event['senderId'] != null && event['senderId'] != _localIp) {
+        final senderName = event['senderName'] ?? connectedPeers[event['senderId']] ?? 'Someone';
+        if (event['isTyping'] == true) {
+          _typingUsers.add(senderName);
+        } else {
+          _typingUsers.remove(senderName);
+        }
+        notifyListeners();
+      }
     });
 
     _isConnected = SocketService.isActive;
@@ -65,6 +114,7 @@ class CommunityChatViewModel extends BaseViewModel {
     if (text.isEmpty || !SocketService.isActive) return;
 
     final messageModel = MessageModel(
+      id: DateTime.now().millisecondsSinceEpoch.toString() + _localIp.hashCode.toString(),
       senderId: _localIp,
       senderName: _userName,
       content: text,
@@ -80,10 +130,36 @@ class CommunityChatViewModel extends BaseViewModel {
     await SocketService.sendMessage(messageModel.toJson());
   }
 
+  void onTyping(String text) {
+    if (!SocketService.isActive) return;
+    
+    // Send typing = true
+    SocketService.sendMessage({
+      'type': 'typing',
+      'senderId': _localIp,
+      'senderName': _userName,
+      'isTyping': true,
+    });
+
+    // Debounce to send typing = false
+    if (_typingDebounceTimer?.isActive ?? false) _typingDebounceTimer!.cancel();
+    _typingDebounceTimer = Timer(const Duration(seconds: 2), () {
+      SocketService.sendMessage({
+        'type': 'typing',
+        'senderId': _localIp,
+        'senderName': _userName,
+        'isTyping': false,
+      });
+    });
+  }
+
   @override
   void dispose() {
+    _typingDebounceTimer?.cancel();
     _messageSubscription?.cancel();
     _connectionSubscription?.cancel();
+    _messageStatusSubscription?.cancel();
+    _typingSubscription?.cancel();
     super.dispose();
   }
 }

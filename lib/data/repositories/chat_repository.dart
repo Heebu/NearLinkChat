@@ -24,6 +24,28 @@ class ChatRepository {
     await prefs.setStringList(key, history);
   }
 
+  Future<void> updateMessageStatus(String peerIp, String messageId, MessageStatus status) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = '$_messageKeyPrefix$peerIp';
+    
+    List<String> history = prefs.getStringList(key) ?? [];
+    bool updated = false;
+
+    for (int i = 0; i < history.length; i++) {
+      final msgMap = jsonDecode(history[i]);
+      if (msgMap['id'] == messageId) {
+        msgMap['status'] = status.name;
+        history[i] = jsonEncode(msgMap);
+        updated = true;
+        break; // Assume IDs are unique
+      }
+    }
+    
+    if (updated) {
+      await prefs.setStringList(key, history);
+    }
+  }
+
   Future<List<MessageModel>> getChatHistory(String peerIp) async {
     final prefs = await SharedPreferences.getInstance();
     final key = '$_messageKeyPrefix$peerIp';

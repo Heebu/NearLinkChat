@@ -38,7 +38,10 @@ class CallView extends StatelessWidget {
         body: Center(
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 400),
-            child: _buildCallStateUI(context, model),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24.0),
+              child: _buildCallStateUI(context, model),
+            ),
           ),
         ),
       ),

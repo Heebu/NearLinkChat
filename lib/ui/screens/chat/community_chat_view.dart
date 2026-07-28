@@ -49,9 +49,12 @@ class CommunityChatView extends StatelessWidget {
             ),
           ),
           actions: [
-            const Padding(
-              padding: EdgeInsets.only(right: 16),
-              child: Icon(Icons.people_outline, color: Colors.white70),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: IconButton(
+                icon: const Icon(Icons.people_outline, color: Colors.white70),
+                onPressed: () => _showOnlineUsers(context, model),
+              ),
             ),
           ],
         ),
@@ -82,6 +85,17 @@ class CommunityChatView extends StatelessWidget {
                       },
                     ),
             ),
+            if (model.typingUsers.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    "${model.typingUsers.length == 1 ? model.typingUsers.first : 'Several people'} ${model.typingUsers.length == 1 ? 'is' : 'are'} typing...",
+                    style: GoogleFonts.poppins(color: Colors.grey, fontSize: 12, fontStyle: FontStyle.italic),
+                  ).animate().fade().slideX(begin: -0.1, end: 0, duration: 200.ms),
+                ),
+              ),
             _buildInputArea(context, model),
           ],
         ),
@@ -142,9 +156,26 @@ class CommunityChatView extends StatelessWidget {
                     style: GoogleFonts.poppins(color: Colors.white, fontSize: 15),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    _formatTime(msg.timestamp),
-                    style: GoogleFonts.poppins(fontSize: 10, color: isMe ? Colors.white70 : Colors.grey),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _formatTime(msg.timestamp),
+                        style: GoogleFonts.poppins(fontSize: 10, color: isMe ? Colors.white70 : Colors.grey),
+                      ),
+                      if (isMe) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          msg.status == MessageStatus.sent
+                              ? Icons.check
+                              : Icons.done_all,
+                          size: 14,
+                          color: msg.status == MessageStatus.read
+                              ? Colors.blue
+                              : (isMe ? Colors.white70 : Colors.grey),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),
@@ -156,15 +187,77 @@ class CommunityChatView extends StatelessWidget {
   }
 
   Widget _buildInputArea(BuildContext context, CommunityChatViewModel model) {
-    return _CommunityInputArea(onSend: model.sendMessage);
+    return _CommunityInputArea(
+      onSend: model.sendMessage,
+      onTyping: model.onTyping,
+    );
   }
 
   String _formatTime(DateTime dt) => "${dt.hour}:${dt.minute.toString().padLeft(2, '0')}";
+
+  void _showOnlineUsers(BuildContext context, CommunityChatViewModel model) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.darkSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        final peers = model.connectedPeers;
+        return Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                "Online Users (${peers.length})",
+                style: GoogleFonts.poppins(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 18,
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (peers.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(20.0),
+                  child: Text(
+                    "No one is online right now.",
+                    style: TextStyle(color: Colors.grey),
+                  ),
+                )
+              else
+                ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: peers.length,
+                  itemBuilder: (context, index) {
+                    final ip = peers.keys.elementAt(index);
+                    final name = peers[ip];
+                    return ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: AppColors.primary,
+                        child: Text(
+                          name != null && name.isNotEmpty ? name[0].toUpperCase() : '?',
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ),
+                      title: Text(name ?? 'Unknown', style: const TextStyle(color: Colors.white)),
+                      subtitle: Text(ip, style: const TextStyle(color: Colors.grey)),
+                    );
+                  },
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _CommunityInputArea extends StatefulWidget {
   final void Function(String) onSend;
-  const _CommunityInputArea({required this.onSend});
+  final void Function(String) onTyping;
+  const _CommunityInputArea({required this.onSend, required this.onTyping});
 
   @override
   State<_CommunityInputArea> createState() => _CommunityInputAreaState();
@@ -210,6 +303,7 @@ class _CommunityInputAreaState extends State<_CommunityInputArea> {
                     hintStyle: TextStyle(color: Colors.grey),
                     border: InputBorder.none,
                   ),
+                  onChanged: widget.onTyping,
                   onSubmitted: (_) => _send(),
                 ),
               ),

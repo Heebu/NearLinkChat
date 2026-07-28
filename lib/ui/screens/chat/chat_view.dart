@@ -106,6 +106,17 @@ class ChatView extends StatelessWidget {
                       },
                     ),
             ),
+            if (model.isPeerTyping)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    "${peerName ?? peerIp} is typing...",
+                    style: GoogleFonts.poppins(color: Colors.grey, fontSize: 12, fontStyle: FontStyle.italic),
+                  ).animate().fade().slideX(begin: -0.1, end: 0, duration: 200.ms),
+                ),
+              ),
             _buildInputArea(context, model),
           ],
         ),
@@ -153,12 +164,29 @@ class ChatView extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              _formatTime(msg.timestamp),
-              style: GoogleFonts.poppins(
-                fontSize: 10,
-                color: isMe ? Colors.white70 : Colors.grey,
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _formatTime(msg.timestamp),
+                  style: GoogleFonts.poppins(
+                    fontSize: 10,
+                    color: isMe ? Colors.white70 : Colors.grey,
+                  ),
+                ),
+                if (isMe) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    msg.status == MessageStatus.sent
+                        ? Icons.check
+                        : Icons.done_all,
+                    size: 14,
+                    color: msg.status == MessageStatus.read
+                        ? Colors.blue
+                        : (isMe ? Colors.white70 : Colors.grey),
+                  ),
+                ],
+              ],
             ),
           ],
         ),
@@ -167,7 +195,10 @@ class ChatView extends StatelessWidget {
   }
 
   Widget _buildInputArea(BuildContext context, ChatViewModel model) {
-    return _ChatInputArea(onSend: model.sendMessage);
+    return _ChatInputArea(
+      onSend: model.sendMessage,
+      onTyping: model.onTyping,
+    );
   }
 
   String _formatTime(DateTime timestamp) {
@@ -179,7 +210,8 @@ class ChatView extends StatelessWidget {
 
 class _ChatInputArea extends StatefulWidget {
   final void Function(String) onSend;
-  const _ChatInputArea({required this.onSend});
+  final void Function(String) onTyping;
+  const _ChatInputArea({required this.onSend, required this.onTyping});
 
   @override
   State<_ChatInputArea> createState() => _ChatInputAreaState();
@@ -233,6 +265,7 @@ class _ChatInputAreaState extends State<_ChatInputArea> {
                     hintStyle: TextStyle(color: Colors.grey.shade600),
                     border: InputBorder.none,
                   ),
+                  onChanged: widget.onTyping,
                   onSubmitted: (_) => _send(),
                 ),
               ),

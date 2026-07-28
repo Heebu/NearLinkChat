@@ -26,6 +26,12 @@ class ChatViewModel extends BaseViewModel {
   List<MessageModel> get messages => _messages;
 
   StreamSubscription? _messageSubscription;
+  StreamSubscription? _messageStatusSubscription;
+  StreamSubscription? _typingSubscription;
+
+  bool _isPeerTyping = false;
+  bool get isPeerTyping => _isPeerTyping;
+  Timer? _typingDebounceTimer;
 
   Future<void> _fetchLocalIp() async {
     try {
@@ -79,7 +85,43 @@ class ChatViewModel extends BaseViewModel {
       await _chatRepository.saveMessage(_peerIp, msg);
       
       _messages.insert(0, msg);
+      
+      // Auto-send read receipt because screen is active
+      if (msg.id.isNotEmpty && msg.senderId != _localIp) {
+        SocketService.sendMessage({
+          'type': 'message_read',
+          'id': msg.id,
+          'recipientId': msg.senderId,
+        });
+        
+        // Update local status to read
+        msg.status = MessageStatus.read;
+        _chatRepository.updateMessageStatus(_peerIp, msg.id, MessageStatus.read);
+      }
+      
       notifyListeners();
+    });
+
+    _messageStatusSubscription = _socketService.messageStatusStream.listen((event) {
+      if (event['recipientId'] == _localIp) {
+        final msgId = event['id'];
+        final isRead = event['type'] == 'message_read';
+        final newStatus = isRead ? MessageStatus.read : MessageStatus.delivered;
+
+        final index = _messages.indexWhere((m) => m.id == msgId);
+        if (index != -1) {
+          _messages[index].status = newStatus;
+          _chatRepository.updateMessageStatus(_peerIp, msgId, newStatus);
+          notifyListeners();
+        }
+      }
+    });
+
+    _typingSubscription = _socketService.typingStream.listen((event) {
+      if (event['senderId'] == _peerIp && event['recipientId'] == _localIp) {
+        _isPeerTyping = event['isTyping'] == true;
+        notifyListeners();
+      }
     });
 
     // If not already connected, connect now
@@ -103,6 +145,7 @@ class ChatViewModel extends BaseViewModel {
     if (text.isEmpty || !_isConnected) return;
 
     final messageModel = MessageModel(
+      id: DateTime.now().millisecondsSinceEpoch.toString() + _localIp.hashCode.toString(),
       senderId: _localIp,
       senderName: _userName,
       content: text,
@@ -122,6 +165,29 @@ class ChatViewModel extends BaseViewModel {
     Logger.log("Message sent: $text");
   }
 
+  void onTyping(String text) {
+    if (!_isConnected) return;
+    
+    // Send typing = true
+    SocketService.sendMessage({
+      'type': 'typing',
+      'senderId': _localIp,
+      'recipientId': _peerIp,
+      'isTyping': true,
+    });
+
+    // Debounce to send typing = false after 2 seconds of inactivity
+    if (_typingDebounceTimer?.isActive ?? false) _typingDebounceTimer!.cancel();
+    _typingDebounceTimer = Timer(const Duration(seconds: 2), () {
+      SocketService.sendMessage({
+        'type': 'typing',
+        'senderId': _localIp,
+        'recipientId': _peerIp,
+        'isTyping': false,
+      });
+    });
+  }
+
   void closeConnection() {
     _isConnected = false;
     notifyListeners();
@@ -129,8 +195,11 @@ class ChatViewModel extends BaseViewModel {
 
   @override
   void dispose() {
-    _messageSubscription?.cancel();
     SocketService.currentChatPeerIp = null;
+    _typingDebounceTimer?.cancel();
+    _messageSubscription?.cancel();
+    _messageStatusSubscription?.cancel();
+    _typingSubscription?.cancel();
     super.dispose();
   }
 }

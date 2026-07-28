@@ -23,7 +23,7 @@ void main() async {
 
   // Listen for incoming calls
   SocketService().callStream.listen((data) {
-    if (data['type'] == 'call') {
+    if (data['type'] == 'call' && Get.overlayContext != null) {
       if (Get.currentRoute.contains('IncomingCallScreen') || CallService().isBusy) {
         return; // Already handling a call
       }
@@ -40,21 +40,27 @@ void main() async {
   // Listen for incoming messages
   SocketService().messageStream.listen((msg) {
     if (msg.senderId == SocketService.currentChatPeerIp) return;
+    if (Get.overlayContext == null) return; // Wait for UI to initialize
 
-    Get.snackbar(
-      msg.senderName,
-      msg.content,
-      snackPosition: SnackPosition.TOP,
-      backgroundColor: Colors.black87,
-      colorText: Colors.white,
-      margin: const EdgeInsets.all(10),
-      borderRadius: 10,
-      icon: const Icon(Icons.message, color: Colors.greenAccent),
-      duration: const Duration(seconds: 4),
-      onTap: (_) {
-        Get.to(() => ChatView(peerIp: msg.senderId, peerName: msg.senderName));
-      },
-    );
+    try {
+      Get.snackbar(
+        msg.senderName,
+        msg.content,
+        snackPosition: SnackPosition.TOP,
+        backgroundColor: Colors.black87,
+        colorText: Colors.white,
+        margin: const EdgeInsets.all(10),
+        borderRadius: 10,
+        icon: const Icon(Icons.message, color: Colors.greenAccent),
+        duration: const Duration(seconds: 4),
+        onTap: (_) {
+          Get.to(() => ChatView(peerIp: msg.senderId, peerName: msg.senderName));
+        },
+      );
+    } catch (e) {
+      // Ignore snackbar errors if UI is not fully ready or in background
+      debugPrint("Could not show snackbar: $e");
+    }
   });
 
   runApp(const NearLinkApp());

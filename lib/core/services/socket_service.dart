@@ -36,6 +36,21 @@ class SocketService {
   static Socket? _clientSocket;
   static final List<Socket> _clients = [];
   static final Map<String, String> _connectedPeerNames = {}; // IP -> Name
+  Map<String, String> _uiConnectedPeers = {};
+
+  /// Returns a map of connected peers (IP -> Name).
+  /// In UI mode, reads from the mirrored state sent by the background service.
+  static Map<String, String> get connectedPeers {
+    if (!_instance._isServiceMode) return _instance._uiConnectedPeers;
+    final Map<String, String> peers = {};
+    for (var c in _clients) {
+      peers[c.remoteAddress.address] = _connectedPeerNames[c.remoteAddress.address] ?? 'Unknown';
+    }
+    if (_clientSocket != null) {
+      peers[_clientSocket!.remoteAddress.address] = _connectedPeerNames[_clientSocket!.remoteAddress.address] ?? 'Unknown';
+    }
+    return peers;
+  }
 
   static RawDatagramSocket? _udpSocket;
   static RawDatagramSocket? _discoverySocket; // Separate socket for discovery
@@ -49,15 +64,17 @@ class SocketService {
   Stream<Map<String, String>> get discoveredPeersStream =>
       _discoveredPeersController.stream;
 
-  final _messageStreamController = StreamController<MessageModel>.broadcast();
-  Stream<MessageModel> get messageStream => _messageStreamController.stream;
+  final StreamController<Map<String, dynamic>> _rawMessageStreamController = StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<MessageModel> _messageStreamController = StreamController<MessageModel>.broadcast();
+  final StreamController<Map<String, dynamic>> _callStreamController = StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _messageStatusStreamController = StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _typingStreamController = StreamController<Map<String, dynamic>>.broadcast();
 
-  final _rawMessageStreamController = StreamController<Map<String, dynamic>>.broadcast();
   Stream<Map<String, dynamic>> get rawMessageStream => _rawMessageStreamController.stream;
-
-  final _callStreamController =
-      StreamController<Map<String, dynamic>>.broadcast();
+  Stream<MessageModel> get messageStream => _messageStreamController.stream;
   Stream<Map<String, dynamic>> get callStream => _callStreamController.stream;
+  Stream<Map<String, dynamic>> get messageStatusStream => _messageStatusStreamController.stream;
+  Stream<Map<String, dynamic>> get typingStream => _typingStreamController.stream;
 
   static final SocketService _instance = SocketService._internal();
   factory SocketService() => _instance;
@@ -200,10 +217,24 @@ class SocketService {
                 if (_instance._isServiceMode) {
                   if (msg['type'] == 'message') {
                     _instance._invokeEvent('incoming_message', msg);
+                    
+                    // Automatically send a "delivered" receipt
+                    if (msg['id'] != null && msg['senderId'] != null) {
+                      sendMessage({
+                        'type': 'message_delivered',
+                        'id': msg['id'],
+                        'recipientId': msg['senderId'],
+                      });
+                    }
+
                     _instance._showNotification(
                       msg['senderName'] ?? 'Unknown',
                       msg['content'] ?? 'New Message',
                     );
+                  } else if (msg['type'] == 'message_delivered' || msg['type'] == 'message_read') {
+                    _instance._invokeEvent('message_status', msg);
+                  } else if (msg['type'] == 'typing') {
+                    _instance._invokeEvent('typing', msg);
                   } else if (msg['type'] == 'call' || 
                              msg['type'] == 'call_accepted' ||
                              msg['type'] == 'offer' || 
@@ -306,6 +337,7 @@ class SocketService {
       'isHost': _server != null,
       'isConnected': _clients.isNotEmpty || _clientSocket != null,
       'lastPeer': _lastConnectedPeer,
+      'connectedPeers': connectedPeers,
     });
   }
 
@@ -714,16 +746,29 @@ class SocketService {
 
       service.on('incoming_message').listen((event) {
         if (event != null) {
-          final msg = MessageModel.fromJson(event);
-          _messageStreamController.add(msg);
-          _rawMessageStreamController.add(event);
+          final msgMap = Map<String, dynamic>.from(event);
+          _messageStreamController.add(MessageModel.fromJson(msgMap));
+          _rawMessageStreamController.add(msgMap);
         }
       });
 
       service.on('incoming_call').listen((event) {
         if (event != null) {
-          _callStreamController.add(event);
-          _rawMessageStreamController.add(event);
+          final callMap = Map<String, dynamic>.from(event);
+          _callStreamController.add(callMap);
+          _rawMessageStreamController.add(callMap);
+        }
+      });
+      
+      service.on('message_status').listen((event) {
+        if (event != null) {
+          _messageStatusStreamController.add(Map<String, dynamic>.from(event));
+        }
+      });
+
+      service.on('typing').listen((event) {
+        if (event != null) {
+          _typingStreamController.add(Map<String, dynamic>.from(event));
         }
       });
 
@@ -754,6 +799,9 @@ class SocketService {
           _uiIsHost = event['isHost'] == true;
           _uiIsConnected = event['isConnected'] == true;
           _uiLastPeer = event['lastPeer']?.toString();
+          if (event['connectedPeers'] != null) {
+            _uiConnectedPeers = Map<String, String>.from(event['connectedPeers'] as Map);
+          }
 
           if (_uiIsHost) {
             _connectionController.add('host_started');
