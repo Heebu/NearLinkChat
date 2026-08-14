@@ -8,7 +8,7 @@ import '../../../data/repositories/chat_repository.dart';
 import '/core/services/socket_service.dart';
 import '/core/services/file_server_service.dart';
 import '/core/utils/logger.dart';
-import '../../../data/sources/local_data-source.dart';
+import '../../../data/sources/local_data_source.dart';
 
 class ChatViewModel extends BaseViewModel {
   final SocketService _socketService = SocketService();
@@ -383,6 +383,49 @@ class ChatViewModel extends BaseViewModel {
         'isTyping': false,
       });
     });
+  }
+
+  // --- Star ---
+  Future<void> toggleStar(String messageId) async {
+    final index = _messages.indexWhere((m) => m.id == messageId);
+    if (index == -1) return;
+
+    _messages[index].isStarred = !_messages[index].isStarred;
+    await _chatRepository.updateMessage(_peerIp, _messages[index]);
+    notifyListeners();
+  }
+
+  // --- Forward ---
+  void forwardMessage(MessageModel msg) {
+    // For now, forward creates a copy in a "forwarded" state
+    // In Phase 2, this will open a peer/group picker sheet
+    final forwardedMsg = MessageModel(
+      id: DateTime.now().millisecondsSinceEpoch.toString() + _localIp.hashCode.toString(),
+      senderId: _localIp,
+      senderName: _userName,
+      content: msg.content,
+      timestamp: DateTime.now(),
+      attachmentName: msg.attachmentName,
+      attachmentType: msg.attachmentType,
+      attachmentLocalPath: msg.attachmentLocalPath,
+      isForwarded: true,
+    );
+
+    _messages.insert(0, forwardedMsg);
+    _chatRepository.saveMessage(_peerIp, forwardedMsg);
+
+    final payload = forwardedMsg.toJson();
+    payload.remove('attachmentLocalPath');
+    SocketService.sendMessage(payload);
+
+    notifyListeners();
+  }
+
+  // --- Clear Chat ---
+  Future<void> clearChat() async {
+    await _chatRepository.clearChat(_peerIp);
+    _messages.clear();
+    notifyListeners();
   }
 
   void closeConnection() {

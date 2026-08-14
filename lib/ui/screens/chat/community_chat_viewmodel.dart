@@ -5,7 +5,7 @@ import '../../../data/models/message_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '/core/services/socket_service.dart';
 import '/core/services/file_server_service.dart';
-import '../../../data/sources/local_data-source.dart';
+import '../../../data/sources/local_data_source.dart';
 
 class CommunityChatViewModel extends BaseViewModel {
   final SocketService _socketService = SocketService();

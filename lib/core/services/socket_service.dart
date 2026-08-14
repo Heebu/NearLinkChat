@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import '../../data/models/message_model.dart';
-import '../../data/sources/local_data-source.dart';
+import '../../data/sources/local_data_source.dart';
 import '/core/utils/logger.dart';
 
 typedef MessageHandler = void Function(Map<String, dynamic> message);
@@ -69,12 +69,16 @@ class SocketService {
   final StreamController<Map<String, dynamic>> _callStreamController = StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _messageStatusStreamController = StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _typingStreamController = StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _groupManagementStreamController = StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _profileSyncStreamController = StreamController<Map<String, dynamic>>.broadcast();
 
   Stream<Map<String, dynamic>> get rawMessageStream => _rawMessageStreamController.stream;
   Stream<MessageModel> get messageStream => _messageStreamController.stream;
   Stream<Map<String, dynamic>> get callStream => _callStreamController.stream;
   Stream<Map<String, dynamic>> get messageStatusStream => _messageStatusStreamController.stream;
   Stream<Map<String, dynamic>> get typingStream => _typingStreamController.stream;
+  Stream<Map<String, dynamic>> get groupManagementStream => _groupManagementStreamController.stream;
+  Stream<Map<String, dynamic>> get profileSyncStream => _profileSyncStreamController.stream;
 
   static final SocketService _instance = SocketService._internal();
   factory SocketService() => _instance;
@@ -235,6 +239,14 @@ class SocketService {
                     _instance._invokeEvent('message_status', msg);
                   } else if (msg['type'] == 'typing') {
                     _instance._invokeEvent('typing', msg);
+                  } else if (msg['type'] == 'group_create' || 
+                             msg['type'] == 'group_update' || 
+                             msg['type'] == 'group_delete' || 
+                             msg['type'] == 'group_member_add' || 
+                             msg['type'] == 'group_member_remove') {
+                    _instance._invokeEvent('group_management', msg);
+                  } else if (msg['type'] == 'profile_sync') {
+                    _instance._invokeEvent('profile_sync', msg);
                   } else if (msg['type'] == 'call' || 
                              msg['type'] == 'call_accepted' ||
                              msg['type'] == 'offer' || 
@@ -262,11 +274,11 @@ class SocketService {
             // Re-broadcast to others in our mesh
             for (final other in _clients) {
               if (other != client) {
-                other.write(raw + "\n");
+                other.write('$raw\n');
               }
             }
             if (_clientSocket != null && _clientSocket != client) {
-              _clientSocket!.write(raw + "\n");
+              _clientSocket!.write('$raw\n');
             }
           }
           buffer.clear();
@@ -438,7 +450,7 @@ class SocketService {
       return;
     }
 
-    final data = jsonEncode(payload) + "\n";
+    final data = '${jsonEncode(payload)}\n';
     try {
       // Remember we sent this so we don't echo it if it bounces back
       final msgId = "${payload['senderId'] ?? ''}_${payload['type']}_${payload['timestamp'] ?? ''}_${payload['content']?.hashCode ?? ''}";
@@ -769,6 +781,18 @@ class SocketService {
       service.on('typing').listen((event) {
         if (event != null) {
           _typingStreamController.add(Map<String, dynamic>.from(event));
+        }
+      });
+
+      service.on('group_management').listen((event) {
+        if (event != null) {
+          _groupManagementStreamController.add(Map<String, dynamic>.from(event));
+        }
+      });
+
+      service.on('profile_sync').listen((event) {
+        if (event != null) {
+          _profileSyncStreamController.add(Map<String, dynamic>.from(event));
         }
       });
 

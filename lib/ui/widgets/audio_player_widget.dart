@@ -6,10 +6,10 @@ class AudioPlayerWidget extends StatefulWidget {
   final String audioPath;
   final bool isMe;
 
-  const AudioPlayerWidget({Key? key, required this.audioPath, required this.isMe}) : super(key: key);
+  const AudioPlayerWidget({super.key, required this.audioPath, required this.isMe});
 
   @override
-  _AudioPlayerWidgetState createState() => _AudioPlayerWidgetState();
+  State<AudioPlayerWidget> createState() => _AudioPlayerWidgetState();
 }
 
 class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
@@ -89,7 +89,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
               activeTrackColor: color,
-              inactiveTrackColor: color.withOpacity(0.3),
+              inactiveTrackColor: color.withValues(alpha: 0.3),
               thumbColor: color,
             ),
             child: Slider(

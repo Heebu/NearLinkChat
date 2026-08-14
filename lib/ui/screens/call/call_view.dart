@@ -232,7 +232,7 @@ class _AnimatedPulseIconState extends State<_AnimatedPulseIcon>
           scale: _scale,
           child: CircleAvatar(
             radius: 60,
-            backgroundColor: widget.color.withOpacity(0.1),
+            backgroundColor: widget.color.withValues(alpha: 0.1),
             child: Icon(widget.icon, color: widget.color, size: 60),
           ),
         ),

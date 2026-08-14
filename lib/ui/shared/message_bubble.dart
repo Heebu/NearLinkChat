@@ -4,8 +4,7 @@ class MessageBubble extends StatelessWidget {
   final String message;
   final bool isMine;
 
-  const MessageBubble({Key? key, required this.message, required this.isMine})
-      : super(key: key);
+  const MessageBubble({super.key, required this.message, required this.isMine});
 
   @override
   Widget build(BuildContext context) {

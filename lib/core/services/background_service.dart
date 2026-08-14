@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:near_link/core/services/socket_service.dart';
+import 'package:near_link/core/utils/logger.dart';
 
 Future<void> initializeBackgroundService() async {
   final service = FlutterBackgroundService();
@@ -87,7 +88,7 @@ void onStart(ServiceInstance service) async {
   // INSIDE SocketService.init() because SocketService checks _isServiceMode
   // and sets up listeners there.
 
-  print("[BackgroundService] Service Started");
+  Logger.log("[BackgroundService] Service Started");
 }
 
 @pragma('vm:entry-point')

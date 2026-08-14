@@ -10,6 +10,7 @@ class ChatSettingsViewModel extends BaseViewModel {
   final String peerName;
   late ChatSettingsModel settings;
   List<MessageModel> mediaMessages = [];
+  int starredCount = 0;
 
   ChatSettingsViewModel({required this.peerIp, required this.peerName});
 
@@ -17,20 +18,30 @@ class ChatSettingsViewModel extends BaseViewModel {
     setBusy(true);
     settings = await _chatRepository.getChatSettings(peerIp);
     
-    // Fetch chat history to find media and docs
+    // Fetch chat history to find media and starred messages
     final history = await _chatRepository.getChatHistory(peerIp);
     mediaMessages = history.where((m) => m.attachmentLocalPath != null && !m.isDeletedForAll && !m.isDeletedForMe).toList();
+    starredCount = history.where((m) => m.isStarred).length;
     
     setBusy(false);
   }
 
   Future<void> updateDisappearingTimer(int hours) async {
-    settings = ChatSettingsModel(
-      peerIp: settings.peerIp,
-      disappearingTimerHours: hours,
-      customName: settings.customName,
-    );
+    settings = settings.copyWith(disappearingTimerHours: hours);
     await _chatRepository.saveChatSettings(peerIp, settings);
+    notifyListeners();
+  }
+
+  Future<void> toggleMute() async {
+    settings = settings.copyWith(isMuted: !settings.isMuted);
+    await _chatRepository.saveChatSettings(peerIp, settings);
+    notifyListeners();
+  }
+
+  Future<void> clearChat() async {
+    await _chatRepository.clearChat(peerIp);
+    mediaMessages.clear();
+    starredCount = 0;
     notifyListeners();
   }
 }

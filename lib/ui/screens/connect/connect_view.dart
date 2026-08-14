@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../logic/managers/connection_manager.dart';
 
 class ConnectView extends StatefulWidget {
-  const ConnectView({Key? key}) : super(key: key);
+  const ConnectView({super.key});
 
   @override
   State<ConnectView> createState() => _ConnectViewState();

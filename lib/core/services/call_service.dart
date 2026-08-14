@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '/core/utils/logger.dart';
 import '/core/services/socket_service.dart';
@@ -28,8 +27,8 @@ class CallService {
   Future<void> init({OnRemoteStream? onRemote, OnCallState? onState}) async {
     if (_initialized) return;
 
-    this.onRemoteStream = onRemote;
-    this.onCallState = onState;
+    onRemoteStream = onRemote;
+    onCallState = onState;
 
     // Listen to rawMessageStream for signaling messages
     _signalingSubscription = SocketService().rawMessageStream.listen(_onSignalingMessageMap);
@@ -184,7 +183,7 @@ class CallService {
     try {
       final cand = candidateData['candidate'] is Map<String, dynamic>
           ? candidateData['candidate'] as Map<String, dynamic>
-          : candidateData as Map<String, dynamic>;
+          : candidateData;
 
       final candidate = RTCIceCandidate(
         cand['candidate']?.toString() ?? '',

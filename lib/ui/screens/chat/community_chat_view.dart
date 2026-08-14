@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
@@ -68,7 +67,7 @@ class CommunityChatView extends StatelessWidget {
             if (!model.isConnected)
               Container(
                 width: double.infinity,
-                color: AppColors.error.withOpacity(0.1),
+                color: AppColors.error.withValues(alpha: 0.1),
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: const Text(
                   "Join or Start a Host to chat with others",
@@ -93,7 +92,7 @@ class CommunityChatView extends StatelessWidget {
             if (model.replyingTo != null)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                color: AppColors.darkSurface.withOpacity(0.9),
+                color: AppColors.darkSurface.withValues(alpha: 0.9),
                 child: Row(
                   children: [
                     Expanded(
@@ -193,7 +192,7 @@ class CommunityChatView extends StatelessWidget {
                       margin: const EdgeInsets.only(bottom: 6),
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.2),
+                        color: Colors.black.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(8),
                         border: const Border(left: BorderSide(color: AppColors.primary, width: 3)),
                       ),

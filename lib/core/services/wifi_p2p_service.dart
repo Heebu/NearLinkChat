@@ -2,7 +2,7 @@ import '/core/utils/logger.dart';
 
 class WifiP2PService {
   static bool _initialized = false;
-  static bool _hasConnectedPeers = false;
+  static final bool _hasConnectedPeers = false;
 
   static Future<void> initialize() async {
     if (_initialized) return;

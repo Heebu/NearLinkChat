@@ -5,7 +5,7 @@ import 'package:wifi_iot/wifi_iot.dart';
 import '../../core/services/socket_service.dart';
 import '../../core/services/wifi_p2p_service.dart';
 import '../../data/models/message_model.dart';
-import '../../data/sources/local_data-source.dart';
+import '../../data/sources/local_data_source.dart';
 import '/core/utils/logger.dart';
 
 enum ConnectionMode { local, none }

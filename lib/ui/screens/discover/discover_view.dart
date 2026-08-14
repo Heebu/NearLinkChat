@@ -50,7 +50,7 @@ class DiscoveryView extends StatelessWidget {
                 padding: const EdgeInsets.all(30),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: AppColors.primary.withOpacity(0.1),
+                  color: AppColors.primary.withValues(alpha: 0.1),
                 ),
                 child: const Icon(
                   Icons.radar,
@@ -94,7 +94,7 @@ class DiscoveryView extends StatelessWidget {
         child: ListTile(
         contentPadding: const EdgeInsets.all(16),
         leading: CircleAvatar(
-          backgroundColor: AppColors.primary.withOpacity(0.1),
+          backgroundColor: AppColors.primary.withValues(alpha: 0.1),
           radius: 25,
           child: Text(
             (peer["name"] ?? "Unknown")[0].toUpperCase(),

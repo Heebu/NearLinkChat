@@ -13,7 +13,7 @@ class MessageModel {
   final String? replyToSender;
 
   final String? attachmentName;
-  final String? attachmentType; // 'image', 'audio', 'file'
+  final String? attachmentType; // 'image', 'audio', 'video', 'file'
   final String? attachmentLocalPath;
 
   bool isEdited;
@@ -21,6 +21,9 @@ class MessageModel {
   bool isDeletedForAll;
   bool isViewOnce;
   bool isViewed;
+  bool isStarred;
+  bool isForwarded;
+  final String? groupId; // null = 1-on-1 chat, non-null = group chat
 
   MessageModel({
     required this.id,
@@ -40,6 +43,9 @@ class MessageModel {
     this.isDeletedForAll = false,
     this.isViewOnce = false,
     this.isViewed = false,
+    this.isStarred = false,
+    this.isForwarded = false,
+    this.groupId,
   });
 
   factory MessageModel.fromJson(Map<String, dynamic> json) => MessageModel(
@@ -63,6 +69,9 @@ class MessageModel {
     isDeletedForAll: json['isDeletedForAll'] == true,
     isViewOnce: json['isViewOnce'] == true,
     isViewed: json['isViewed'] == true,
+    isStarred: json['isStarred'] == true,
+    isForwarded: json['isForwarded'] == true,
+    groupId: json['groupId']?.toString(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -84,5 +93,54 @@ class MessageModel {
     'isDeletedForAll': isDeletedForAll,
     'isViewOnce': isViewOnce,
     'isViewed': isViewed,
+    'isStarred': isStarred,
+    'isForwarded': isForwarded,
+    if (groupId != null) 'groupId': groupId,
   };
+
+  MessageModel copyWith({
+    String? id,
+    String? senderId,
+    String? senderName,
+    String? content,
+    DateTime? timestamp,
+    MessageStatus? status,
+    String? replyToId,
+    String? replyToContent,
+    String? replyToSender,
+    String? attachmentName,
+    String? attachmentType,
+    String? attachmentLocalPath,
+    bool? isEdited,
+    bool? isDeletedForMe,
+    bool? isDeletedForAll,
+    bool? isViewOnce,
+    bool? isViewed,
+    bool? isStarred,
+    bool? isForwarded,
+    String? groupId,
+  }) {
+    return MessageModel(
+      id: id ?? this.id,
+      senderId: senderId ?? this.senderId,
+      senderName: senderName ?? this.senderName,
+      content: content ?? this.content,
+      timestamp: timestamp ?? this.timestamp,
+      status: status ?? this.status,
+      replyToId: replyToId ?? this.replyToId,
+      replyToContent: replyToContent ?? this.replyToContent,
+      replyToSender: replyToSender ?? this.replyToSender,
+      attachmentName: attachmentName ?? this.attachmentName,
+      attachmentType: attachmentType ?? this.attachmentType,
+      attachmentLocalPath: attachmentLocalPath ?? this.attachmentLocalPath,
+      isEdited: isEdited ?? this.isEdited,
+      isDeletedForMe: isDeletedForMe ?? this.isDeletedForMe,
+      isDeletedForAll: isDeletedForAll ?? this.isDeletedForAll,
+      isViewOnce: isViewOnce ?? this.isViewOnce,
+      isViewed: isViewed ?? this.isViewed,
+      isStarred: isStarred ?? this.isStarred,
+      isForwarded: isForwarded ?? this.isForwarded,
+      groupId: groupId ?? this.groupId,
+    );
+  }
 }
