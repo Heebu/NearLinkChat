@@ -138,7 +138,52 @@ class ConnectionManager {
   }
 
   static Future<String?> _getLocalIp() async {
-    final interfaces = await NetworkInterface.list(type: InternetAddressType.IPv4);
+    final interfaces = await NetworkInterface.list(
+      type: InternetAddressType.IPv4,
+      includeLoopback: false,
+    );
+
+    // Pass 1: Strict Wi-Fi interface names
+    for (final iface in interfaces) {
+      final name = iface.name.toLowerCase();
+      if (name.startsWith('wlan') || name.startsWith('wifi') || name.startsWith('ap') || name.startsWith('swlan')) {
+        for (final addr in iface.addresses) {
+          if (!addr.isLoopback) return addr.address;
+        }
+      }
+    }
+
+    // Pass 2: Any private IP (192.168, 172.16-31, 10.x) on non-cellular interfaces
+    for (final iface in interfaces) {
+      final name = iface.name.toLowerCase();
+      final isCellular = name.contains('rmnet') || name.contains('ccmni') || name.contains('pdp') || name.contains('wwan') || name.contains('cellular');
+      
+      if (!isCellular) {
+        for (final addr in iface.addresses) {
+          if (addr.address.startsWith('192.168.')) return addr.address;
+        }
+        for (final addr in iface.addresses) {
+          if (addr.address.startsWith('172.')) return addr.address;
+        }
+        for (final addr in iface.addresses) {
+          if (addr.address.startsWith('10.')) return addr.address;
+        }
+      }
+    }
+    
+    // Pass 3: Any non-loopback IPv4 on non-cellular interfaces
+    for (final iface in interfaces) {
+      final name = iface.name.toLowerCase();
+      final isCellular = name.contains('rmnet') || name.contains('ccmni') || name.contains('pdp') || name.contains('wwan') || name.contains('cellular');
+      
+      if (!isCellular) {
+        for (final addr in iface.addresses) {
+           if (!addr.isLoopback) return addr.address;
+        }
+      }
+    }
+
+    // Last resort: any non-loopback IPv4
     for (final iface in interfaces) {
       for (final addr in iface.addresses) {
         if (!addr.isLoopback) return addr.address;

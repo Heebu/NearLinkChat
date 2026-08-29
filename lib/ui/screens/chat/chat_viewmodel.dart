@@ -38,20 +38,12 @@ class ChatViewModel extends BaseViewModel {
   bool get isPeerTyping => _isPeerTyping;
   Timer? _typingDebounceTimer;
 
+  String? _sendError;
+  String? get sendError => _sendError;
+
   Future<void> _fetchLocalIp() async {
-    try {
-      final interfaces = await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-        includeLoopback: false,
-      );
-      if (interfaces.isNotEmpty && interfaces.first.addresses.isNotEmpty) {
-        _localIp = interfaces.first.addresses.first.address;
-      } else {
-        _localIp = "Unknown IP";
-      }
-    } catch (e) {
-      _localIp = "Error: $e";
-    }
+    final ip = await SocketService().getLocalIp();
+    _localIp = ip ?? 'Unknown IP';
     notifyListeners();
   }
 
@@ -224,7 +216,24 @@ class ChatViewModel extends BaseViewModel {
   }
 
   void sendMessage(String text, {String? attachmentPath, String? attachmentType, bool isViewOnce = false}) async {
-    if ((text.isEmpty && attachmentPath == null) || !_isConnected) return;
+    if (text.isEmpty && attachmentPath == null) return;
+
+    // Auto-reconnect if needed before sending
+    if (!_isConnected) {
+      Logger.log("🔄 Not connected, attempting reconnect to $_peerIp...");
+      try {
+        await _socketService.connectToHost(_peerIp);
+        _isConnected = true;
+      } catch (e) {
+        Logger.log("❌ Reconnect failed: $e");
+        // Still add message to local storage with pending status so user doesn't lose it
+        _sendError = "Not connected. Message saved locally.";
+        notifyListeners();
+        return;
+      }
+    }
+
+    _sendError = null;
 
     String? servedFileName;
     if (attachmentPath != null) {

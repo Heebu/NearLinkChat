@@ -141,6 +141,25 @@ class ChatView extends StatelessWidget {
         ),
         body: Column(
           children: [
+            // Connection error banner
+            if (model.sendError != null)
+              Container(
+                width: double.infinity,
+                color: Colors.orange.shade900,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: Row(
+                  children: [
+                    const Icon(Icons.wifi_off, color: Colors.white, size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        model.sendError!,
+                        style: const TextStyle(color: Colors.white, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
               child: model.messages.isEmpty
                   ? _buildEmptyChat()

@@ -45,9 +45,11 @@ class HomeViewModel extends BaseViewModel {
     notifyListeners();
   }
 
-  // Discovered peers
-  final List<Map<String, String>> _discoveredPeers = [];
-  List<Map<String, String>> get discoveredPeers => _discoveredPeers;
+  // Discovered peers — keyed by IP, value includes name + lastSeen timestamp
+  final Map<String, Map<String, dynamic>> _discoveredPeerMap = {};
+  List<Map<String, String>> get discoveredPeers => _discoveredPeerMap.values
+      .map((p) => {'ip': p['ip'] as String, 'name': p['name'] as String})
+      .toList();
 
   // Chat list (conversations with messages)
   List<ChatListItem> _chatList = [];
@@ -84,10 +86,26 @@ class HomeViewModel extends BaseViewModel {
   StreamSubscription? _socketSubscription;
   StreamSubscription? _discoverySubscription;
   StreamSubscription? _messageSubscription;
+  Timer? _peerExpiryTimer;
 
   HomeViewModel() {
     _fetchLocalIp();
     _listenToSocketEvents();
+    // Remove peers that haven't broadcast in 10 seconds
+    _peerExpiryTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      final cutoff = DateTime.now().subtract(const Duration(seconds: 10));
+      final staleIps = _discoveredPeerMap.entries
+          .where((e) => (e.value['lastSeen'] as DateTime).isBefore(cutoff))
+          .map((e) => e.key)
+          .toList();
+      if (staleIps.isNotEmpty) {
+        for (final ip in staleIps) {
+          _discoveredPeerMap.remove(ip);
+        }
+        _refreshChatList();
+        notifyListeners();
+      }
+    });
   }
 
   Future<void> init(BuildContext context) async {
@@ -100,10 +118,16 @@ class HomeViewModel extends BaseViewModel {
     
     _socketService.startDiscovery();
     _discoverySubscription = _socketService.discoveredPeersStream.listen((peer) {
-      if (!_discoveredPeers.any((p) => p["ip"] == peer["ip"])) {
-        _discoveredPeers.add(peer);
+      final ip = peer['ip'];
+      final peerName = peer['name'] ?? 'Unknown';
+      if (ip == null || ip == _localIp) return;
+      final isNew = !_discoveredPeerMap.containsKey(ip);
+      // Update lastSeen on every broadcast (keeps peer fresh)
+      _discoveredPeerMap[ip] = {'ip': ip, 'name': peerName, 'lastSeen': DateTime.now()};
+      if (isNew) {
         _refreshChatList();
       }
+      notifyListeners();
     });
     
     await _refreshChatList();
@@ -119,20 +143,14 @@ class HomeViewModel extends BaseViewModel {
     allPeerIps.addAll(recentPeers);
     
     // Add currently discovered peers
-    for (var peer in _discoveredPeers) {
-      if (peer['ip'] != null) allPeerIps.add(peer['ip']!);
-    }
+    allPeerIps.addAll(_discoveredPeerMap.keys);
     
     final items = <ChatListItem>[];
     for (final ip in allPeerIps) {
       final lastMsg = await _chatRepository.getLastMessage(ip);
       final unread = await _chatRepository.getUnreadCount(ip, _localIp);
-      final peerName = _discoveredPeers.firstWhere(
-        (p) => p['ip'] == ip,
-        orElse: () => {'name': ip},
-      )['name'] ?? ip;
-      
-      final isOnline = _discoveredPeers.any((p) => p['ip'] == ip);
+      final peerName = _discoveredPeerMap[ip]?['name'] as String? ?? ip;
+      final isOnline = _discoveredPeerMap.containsKey(ip);
       
       items.add(ChatListItem(
         peerIp: ip,
@@ -221,19 +239,8 @@ class HomeViewModel extends BaseViewModel {
   }
 
   Future<void> _fetchLocalIp() async {
-    try {
-      final interfaces = await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-        includeLoopback: false,
-      );
-      if (interfaces.isNotEmpty && interfaces.first.addresses.isNotEmpty) {
-        _localIp = interfaces.first.addresses.first.address;
-      } else {
-        _localIp = "Unknown IP";
-      }
-    } catch (e) {
-      _localIp = "Error: $e";
-    }
+    final ip = await SocketService().getLocalIp();
+    _localIp = ip ?? 'Unknown IP';
     notifyListeners();
   }
 
@@ -285,20 +292,14 @@ class HomeViewModel extends BaseViewModel {
   }
 
   void connectToPeer(BuildContext context, String ip, [String? name]) async {
-    _connectionStatus = "Connecting...";
-    notifyListeners();
-    try {
-      await _socketService.connectToHost(ip);
-      if (!context.mounted) return;
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => ChatView(peerIp: ip, peerName: name)),
-      );
-      _refreshChatList();
-    } catch (e) {
-      _connectionStatus = "Connection failed";
-      notifyListeners();
-    }
+    // Navigate directly — ChatViewModel will handle the connection
+    // The server is always running so the peer can accept our connection
+    if (!context.mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => ChatView(peerIp: ip, peerName: name)),
+    );
+    _refreshChatList();
   }
 
   void openChat(BuildContext context, String ip, String name) async {
@@ -369,6 +370,7 @@ class HomeViewModel extends BaseViewModel {
     _socketSubscription?.cancel();
     _discoverySubscription?.cancel();
     _messageSubscription?.cancel();
+    _peerExpiryTimer?.cancel();
     _socketService.stopDiscovery();
     super.dispose();
   }
