@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../core/constants/app_color.dart';
 import '../../../data/models/call_log_model.dart';
 import '../../../data/repositories/chat_repository.dart';
+import '../call/call_view.dart';
 
 class CallHistoryView extends StatelessWidget {
   final bool embedded;
@@ -98,6 +99,18 @@ class CallHistoryView extends StatelessWidget {
                       ),
                     ],
                   ),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => CallView(
+                          peerIp: log.peerIp,
+                          peerName: log.peerName,
+                          isVideo: log.isVideo,
+                        ),
+                      ),
+                    );
+                  },
                   trailing: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -113,7 +126,11 @@ class CallHistoryView extends StatelessWidget {
                           style: GoogleFonts.poppins(color: AppColors.error, fontSize: 12),
                         ),
                       const SizedBox(height: 4),
-                      const Icon(Icons.call, size: 20, color: AppColors.primary),
+                      Icon(
+                        log.isVideo ? Icons.videocam : Icons.call,
+                        size: 20,
+                        color: AppColors.primary,
+                      ),
                     ],
                   ),
                 ),

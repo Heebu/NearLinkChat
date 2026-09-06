@@ -5,6 +5,7 @@ class CallLogModel {
   final String duration;
   final bool isIncoming;
   final bool wasAccepted;
+  final bool isVideo;
 
   CallLogModel({
     required this.peerIp,
@@ -13,6 +14,7 @@ class CallLogModel {
     required this.duration,
     required this.isIncoming,
     required this.wasAccepted,
+    this.isVideo = false,
   });
 
   factory CallLogModel.fromJson(Map<String, dynamic> json) => CallLogModel(
@@ -22,6 +24,7 @@ class CallLogModel {
     duration: json['duration'],
     isIncoming: json['isIncoming'],
     wasAccepted: json['wasAccepted'],
+    isVideo: json['isVideo'] == true,
   );
 
   Map<String, dynamic> toJson() => {
@@ -31,5 +34,6 @@ class CallLogModel {
     'duration': duration,
     'isIncoming': isIncoming,
     'wasAccepted': wasAccepted,
+    'isVideo': isVideo,
   };
 }

@@ -203,7 +203,7 @@ class ProfileView extends StatelessWidget {
         content: TextField(
           controller: controller,
           maxLength: maxLength,
-          style: const TextStyle(color: Colors.white),
+          // style: const TextStyle(color: Colors.white),
           autofocus: true,
           decoration: InputDecoration(
             counterStyle: const TextStyle(color: AppColors.textSecondary),

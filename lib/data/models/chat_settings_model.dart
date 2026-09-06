@@ -5,6 +5,7 @@ class ChatSettingsModel {
   final bool isMuted;
   final String? wallpaperPath;
   final bool isArchived;
+  final bool isBlocked;
 
   ChatSettingsModel({
     required this.peerIp,
@@ -13,6 +14,7 @@ class ChatSettingsModel {
     this.isMuted = false,
     this.wallpaperPath,
     this.isArchived = false,
+    this.isBlocked = false,
   });
 
   factory ChatSettingsModel.fromJson(Map<String, dynamic> json) => ChatSettingsModel(
@@ -22,6 +24,7 @@ class ChatSettingsModel {
     isMuted: json['isMuted'] == true,
     wallpaperPath: json['wallpaperPath']?.toString(),
     isArchived: json['isArchived'] == true,
+    isBlocked: json['isBlocked'] == true,
   );
 
   Map<String, dynamic> toJson() => {
@@ -31,6 +34,7 @@ class ChatSettingsModel {
     'isMuted': isMuted,
     if (wallpaperPath != null) 'wallpaperPath': wallpaperPath,
     'isArchived': isArchived,
+    'isBlocked': isBlocked,
   };
 
   ChatSettingsModel copyWith({
@@ -40,6 +44,7 @@ class ChatSettingsModel {
     bool? isMuted,
     String? wallpaperPath,
     bool? isArchived,
+    bool? isBlocked,
   }) {
     return ChatSettingsModel(
       peerIp: peerIp ?? this.peerIp,
@@ -48,6 +53,7 @@ class ChatSettingsModel {
       isMuted: isMuted ?? this.isMuted,
       wallpaperPath: wallpaperPath ?? this.wallpaperPath,
       isArchived: isArchived ?? this.isArchived,
+      isBlocked: isBlocked ?? this.isBlocked,
     );
   }
 }

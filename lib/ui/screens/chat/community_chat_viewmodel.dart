@@ -37,12 +37,16 @@ class CommunityChatViewModel extends BaseViewModel {
     if (name != null) _userName = name;
 
     // Load group chat history
+    SocketService.currentChatPeerIp = "COMMUNITY_ROOM";
     final history = await _chatRepository.getChatHistory("COMMUNITY_ROOM");
     _messages.addAll(history.reversed);
     notifyListeners();
 
     // Listen for messages
     _messageSubscription = _socketService.messageStream.listen((msg) async {
+      // STRICT ISOLATION: Only accept messages meant for COMMUNITY_ROOM
+      if (msg.groupId != "COMMUNITY_ROOM") return;
+
       // Skip our own messages echoed back by the server
       if (msg.senderId == _localIp) return;
       
@@ -137,6 +141,7 @@ class CommunityChatViewModel extends BaseViewModel {
       attachmentName: servedFileName,
       attachmentType: attachmentType,
       attachmentLocalPath: attachmentPath, // local sender path
+      groupId: "COMMUNITY_ROOM",
     );
 
     // Add locally
@@ -146,7 +151,9 @@ class CommunityChatViewModel extends BaseViewModel {
     notifyListeners();
 
     // Broadcast via SocketService
-    await SocketService.sendMessage(messageModel.toJson());
+    final payload = messageModel.toJson();
+    payload.remove('attachmentLocalPath');
+    await SocketService.sendMessage(payload);
   }
 
   void startReply(MessageModel msg) {
@@ -165,6 +172,7 @@ class CommunityChatViewModel extends BaseViewModel {
 
   @override
   void dispose() {
+    SocketService.currentChatPeerIp = null;
     _messageSubscription?.cancel();
     _connectionSubscription?.cancel();
     _messageStatusSubscription?.cancel();

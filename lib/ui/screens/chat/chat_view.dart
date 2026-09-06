@@ -24,6 +24,7 @@ import '../../../data/models/message_model.dart';
 import '../call/call_view.dart';
 import 'chat_viewmodel.dart';
 import 'chat_settings_view.dart';
+import '../../widgets/forward_message_sheet.dart';
 
 class ChatView extends StatelessWidget {
   final String peerIp;
@@ -34,111 +35,203 @@ class ChatView extends StatelessWidget {
   Widget build(BuildContext context) {
     return ViewModelBuilder<ChatViewModel>.reactive(
       viewModelBuilder: () => ChatViewModel(),
-      onViewModelReady: (model) => model.connectToPeer(peerIp),
+      onViewModelReady: (model) => model.connectToPeer(peerIp, initialPeerName: peerName),
       builder: (context, model, child) => Scaffold(
         backgroundColor: AppColors.darkBackground,
-        appBar: AppBar(
-          backgroundColor: AppColors.darkSurface,
-          elevation: 0,
-          leadingWidth: 30,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back, color: Colors.white),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-          title: GestureDetector(
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => ChatSettingsView(peerIp: peerIp, peerName: peerName ?? peerIp)),
-              );
-            },
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 18,
-                  backgroundColor: AppColors.primary.withValues(alpha: 0.15),
-                  child: Text(
-                    (peerName ?? peerIp).isNotEmpty ? (peerName ?? peerIp)[0].toUpperCase() : '?',
-                    style: GoogleFonts.poppins(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
+        appBar: model.isSearching
+            ? AppBar(
+                backgroundColor: AppColors.darkSurface,
+                elevation: 0,
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back, color: Colors.white),
+                  onPressed: model.toggleSearch,
                 ),
-                const SizedBox(width: 10),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      peerName ?? peerIp,
-                      style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 16),
-                    ),
-                    Text(
-                      model.isPeerTyping
-                          ? "typing..."
-                          : model.isConnected
-                              ? "Online"
-                              : "Connecting...",
-                      style: GoogleFonts.poppins(
-                        color: model.isPeerTyping
-                            ? AppColors.primary
-                            : model.isConnected
-                                ? AppColors.online
-                                : AppColors.textSecondary,
-                        fontSize: 11,
+                title: TextField(
+                  autofocus: true,
+                  style: GoogleFonts.poppins(color: Colors.white, fontSize: 16),
+                  cursorColor: AppColors.primary,
+                  decoration: InputDecoration(
+                    hintText: 'Search messages...',
+                    hintStyle: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 15),
+                    border: InputBorder.none,
+                  ),
+                  onChanged: model.updateSearchQuery,
+                ),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.close, color: AppColors.textSecondary),
+                    onPressed: model.toggleSearch,
+                  ),
+                ],
+              )
+            : AppBar(
+                backgroundColor: AppColors.darkSurface,
+                elevation: 0,
+                leadingWidth: 30,
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back, color: Colors.white),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+                title: GestureDetector(
+                  onTap: () async {
+                    final result = await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ChatSettingsView(
+                          peerIp: peerIp,
+                          peerName: model.peerName.isNotEmpty ? model.peerName : (peerName ?? peerIp),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.call, color: AppColors.primary, size: 22),
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => CallView(peerIp: peerIp, peerName: peerName)),
-                );
-              },
-            ),
-            PopupMenuButton<String>(
-              icon: const Icon(Icons.more_vert, color: AppColors.textSecondary),
-              color: AppColors.darkElevated,
-              onSelected: (value) {
-                if (value == 'clear') {
-                  model.clearChat();
-                } else if (value == 'info') {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => ChatSettingsView(peerIp: peerIp, peerName: peerName ?? peerIp)),
-                  );
-                }
-              },
-              itemBuilder: (context) => [
-                const PopupMenuItem(
-                  value: 'info',
+                    );
+                    await model.loadChatSettings();
+                    if (result == 'search') {
+                      model.toggleSearch();
+                    }
+                  },
                   child: Row(
                     children: [
-                      Icon(Icons.info_outline, color: Colors.white70, size: 20),
-                      SizedBox(width: 12),
-                      Text('Contact Info', style: TextStyle(color: Colors.white)),
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor: AppColors.primary.withValues(alpha: 0.15),
+                        backgroundImage: model.peerAvatar != null && File(model.peerAvatar!).existsSync()
+                            ? FileImage(File(model.peerAvatar!))
+                            : null,
+                        child: (model.peerAvatar != null && File(model.peerAvatar!).existsSync())
+                            ? null
+                            : Text(
+                                (model.peerName.isNotEmpty ? model.peerName : (peerName ?? peerIp)).isNotEmpty
+                                    ? (model.peerName.isNotEmpty ? model.peerName : (peerName ?? peerIp))[0].toUpperCase()
+                                    : '?',
+                                style: GoogleFonts.poppins(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 14),
+                              ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              model.peerName.isNotEmpty ? model.peerName : (peerName ?? peerIp),
+                              style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 16),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              model.isPeerTyping
+                                  ? "typing..."
+                                  : model.isConnected
+                                      ? "Online"
+                                      : "Connecting...",
+                              style: GoogleFonts.poppins(
+                                color: model.isPeerTyping
+                                    ? AppColors.primary
+                                    : model.isConnected
+                                        ? AppColors.online
+                                        : AppColors.textSecondary,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
-                const PopupMenuItem(
-                  value: 'clear',
-                  child: Row(
-                    children: [
-                      Icon(Icons.delete_sweep, color: AppColors.error, size: 20),
-                      SizedBox(width: 12),
-                      Text('Clear Chat', style: TextStyle(color: AppColors.error)),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.videocam, color: AppColors.primary, size: 24),
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => CallView(
+                            peerIp: peerIp,
+                            peerName: model.peerName.isNotEmpty ? model.peerName : peerName,
+                            isVideo: true,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.call, color: AppColors.primary, size: 22),
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => CallView(
+                            peerIp: peerIp,
+                            peerName: model.peerName.isNotEmpty ? model.peerName : peerName,
+                            isVideo: false,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.search, color: AppColors.textSecondary, size: 22),
+                    onPressed: model.toggleSearch,
+                  ),
+                  PopupMenuButton<String>(
+                    icon: const Icon(Icons.more_vert, color: AppColors.textSecondary),
+                    color: AppColors.darkElevated,
+                    onSelected: (value) async {
+                      if (value == 'clear') {
+                        model.clearChat();
+                      } else if (value == 'search') {
+                        model.toggleSearch();
+                      } else if (value == 'info') {
+                        final result = await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ChatSettingsView(
+                              peerIp: peerIp,
+                              peerName: model.peerName.isNotEmpty ? model.peerName : (peerName ?? peerIp),
+                            ),
+                          ),
+                        );
+                        await model.loadChatSettings();
+                        if (result == 'search') {
+                          model.toggleSearch();
+                        }
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(
+                        value: 'info',
+                        child: Row(
+                          children: [
+                            Icon(Icons.info_outline, color: Colors.white70, size: 20),
+                            SizedBox(width: 12),
+                            Text('Contact Info', style: TextStyle(color: Colors.white)),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'search',
+                        child: Row(
+                          children: [
+                            Icon(Icons.search, color: Colors.white70, size: 20),
+                            SizedBox(width: 12),
+                            Text('Search', style: TextStyle(color: Colors.white)),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'clear',
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete_sweep, color: AppColors.error, size: 20),
+                            SizedBox(width: 12),
+                            Text('Clear Chat', style: TextStyle(color: AppColors.error)),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
-                ),
-              ],
-            ),
-          ],
-        ),
+                ],
+              ),
         body: Column(
           children: [
             // Connection error banner
@@ -161,19 +254,34 @@ class ChatView extends StatelessWidget {
                 ),
               ),
             Expanded(
-              child: model.messages.isEmpty
-                  ? _buildEmptyChat()
+              child: model.displayedMessages.isEmpty
+                  ? (model.isSearching
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.search_off, size: 48, color: AppColors.textSecondary),
+                              const SizedBox(height: 12),
+                              Text(
+                                "No messages matching \"${model.searchQuery}\"",
+                                style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 14),
+                              ),
+                            ],
+                          ),
+                        )
+                      : _buildEmptyChat())
                   : ListView.builder(
                       reverse: true,
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                      itemCount: model.messages.length,
+                      itemCount: model.displayedMessages.length,
                       itemBuilder: (context, index) {
-                        final msg = model.messages[index];
+                        final currentList = model.displayedMessages;
+                        final msg = currentList[index];
                         final isMe = msg.senderId == model.localIp;
                         // Date separator
                         Widget? dateSeparator;
-                        if (index == model.messages.length - 1 ||
-                            !_isSameDay(msg.timestamp, model.messages[index + 1].timestamp)) {
+                        if (index == currentList.length - 1 ||
+                            !_isSameDay(msg.timestamp, currentList[index + 1].timestamp)) {
                           dateSeparator = _buildDateSeparator(msg.timestamp);
                         }
                         return Column(
@@ -217,11 +325,37 @@ class ChatView extends StatelessWidget {
                   ],
                 ),
               ),
-            _ChatInputArea(
-              onSend: (text, {attachmentPath, attachmentType, isViewOnce = false}) =>
-                  model.sendMessage(text, attachmentPath: attachmentPath, attachmentType: attachmentType, isViewOnce: isViewOnce),
-              onTyping: model.onTyping,
-            ),
+            if (model.isBlocked)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                color: AppColors.darkSurface,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.block, color: AppColors.error, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      "You blocked this contact.",
+                      style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
+                    ),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: () => model.unblockContact(),
+                      child: Text(
+                        "Unblock",
+                        style: GoogleFonts.poppins(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              _ChatInputArea(
+                onSend: (text, {attachmentPath, attachmentType, isViewOnce = false}) =>
+                    model.sendMessage(text, attachmentPath: attachmentPath, attachmentType: attachmentType, isViewOnce: isViewOnce),
+                onTyping: model.onTyping,
+              ),
           ],
         ),
       ),
@@ -566,9 +700,12 @@ class ChatView extends StatelessWidget {
                       model.toggleStar(msg.id);
                     },
                   ),
-                  _menuQuickAction(Icons.shortcut, 'Forward', () {
+                  _menuQuickAction(Icons.shortcut, 'Forward', () async {
                     Navigator.pop(context);
-                    model.forwardMessage(msg);
+                    final didForward = await ForwardMessageSheet.show(context, msg);
+                    if (didForward == true) {
+                      model.reloadChatHistory();
+                    }
                   }),
                 ],
               ),
@@ -943,7 +1080,7 @@ class _ChatInputAreaState extends State<_ChatInputArea> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     decoration: BoxDecoration(
-                      color: AppColors.darkBackground,
+                      color: Colors.transparent,
                       borderRadius: BorderRadius.circular(24),
                     ),
                     child: Row(
@@ -957,7 +1094,10 @@ class _ChatInputAreaState extends State<_ChatInputArea> {
                               hintText: "Message",
                               hintStyle: TextStyle(color: AppColors.textSecondary),
                               border: InputBorder.none,
+                              filled: true,
+                              fillColor: Colors.transparent,
                             ),
+
                             onChanged: widget.onTyping,
                             onSubmitted: (_) => _send(),
                             minLines: 1,

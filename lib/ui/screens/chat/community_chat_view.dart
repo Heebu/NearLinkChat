@@ -4,7 +4,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:flutter/services.dart';
 import '../../widgets/audio_player_widget.dart';
+import '../../widgets/forward_message_sheet.dart';
 import 'package:stacked/stacked.dart';
 import '../../../core/constants/app_color.dart';
 import '../../../data/models/message_model.dart';
@@ -159,11 +161,13 @@ class CommunityChatView extends StatelessWidget {
       ),
       child: Align(
         alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 6),
-        child: Column(
-          crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-          children: [
+        child: GestureDetector(
+          onLongPress: () => _showMessageMenu(context, model, msg),
+          child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+              children: [
             if (!isMe)
               Padding(
                 padding: const EdgeInsets.only(left: 8, bottom: 4),
@@ -262,7 +266,70 @@ class CommunityChatView extends StatelessWidget {
         ),
       ),
       ),
+      ),
     ).animate().fade().slideY(begin: 0.1, end: 0);
+  }
+
+  void _showMessageMenu(BuildContext context, CommunityChatViewModel model, MessageModel msg) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.darkSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            Container(width: 40, height: 4, decoration: BoxDecoration(color: AppColors.textSecondary, borderRadius: BorderRadius.circular(2))),
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _menuQuickAction(Icons.reply, 'Reply', () {
+                    Navigator.pop(context);
+                    model.startReply(msg);
+                  }),
+                  _menuQuickAction(Icons.content_copy, 'Copy', () {
+                    Clipboard.setData(ClipboardData(text: msg.content));
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Copied to clipboard'), duration: Duration(seconds: 1)),
+                    );
+                  }),
+                  _menuQuickAction(Icons.shortcut, 'Forward', () async {
+                    Navigator.pop(context);
+                    await ForwardMessageSheet.show(context, msg);
+                  }),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _menuQuickAction(IconData icon, String label, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: AppColors.primary, size: 24),
+            const SizedBox(height: 4),
+            Text(label, style: const TextStyle(color: Colors.white, fontSize: 12)),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildMessageText(String content) {
@@ -511,7 +578,7 @@ class _CommunityInputAreaState extends State<_CommunityInputArea> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 decoration: BoxDecoration(
-                  color: AppColors.darkBackground,
+                  color: Colors.transparent,
                   borderRadius: BorderRadius.circular(24),
                 ),
                 child: TextField(
@@ -521,6 +588,8 @@ class _CommunityInputAreaState extends State<_CommunityInputArea> {
                     hintText: "Message the community...",
                     hintStyle: TextStyle(color: Colors.grey),
                     border: InputBorder.none,
+                    filled: true,
+                    fillColor: Colors.transparent,
                   ),
                   onChanged: widget.onTyping,
                   onSubmitted: (_) => _send(),

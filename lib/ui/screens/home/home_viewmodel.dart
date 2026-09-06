@@ -18,6 +18,7 @@ import '../../../data/models/group_model.dart';
 class ChatListItem {
   final String peerIp;
   final String peerName;
+  final String? peerAvatar;
   final String? lastMessage;
   final DateTime? lastMessageTime;
   final int unreadCount;
@@ -26,6 +27,7 @@ class ChatListItem {
   ChatListItem({
     required this.peerIp,
     required this.peerName,
+    this.peerAvatar,
     this.lastMessage,
     this.lastMessageTime,
     this.unreadCount = 0,
@@ -38,6 +40,41 @@ class HomeViewModel extends BaseViewModel {
   final ChatRepository _chatRepository = ChatRepository();
   bool hasCheckedProfile = false;
 
+  // Local user profile
+  String _localName = 'You';
+  String get localName => _localName;
+  String? _localAvatar;
+  String? get localAvatar => _localAvatar;
+  String _localAbout = 'Hey there! I am using NearLink';
+  String get localAbout => _localAbout;
+
+  String _currentTheme = 'System';
+  String get currentTheme => _currentTheme;
+
+  String _currentLanguage = 'English';
+  String get currentLanguage => _currentLanguage;
+
+  Future<void> refreshProfile() async {
+    final dataSource = LocalDataSource();
+    _localName = await dataSource.getUserName() ?? 'You';
+    _localAvatar = await dataSource.getProfileImage();
+    _localAbout = await dataSource.getAbout();
+
+    final tm = await dataSource.getThemeMode();
+    _currentTheme = tm == 'dark' ? 'Dark' : (tm == 'light' ? 'Light' : 'System default');
+
+    final lang = await dataSource.getLanguage();
+    if (lang == 'fr') {
+      _currentLanguage = 'Français';
+    } else if (lang == 'pcm') {
+      _currentLanguage = 'Naija Pidgin';
+    } else {
+      _currentLanguage = 'English';
+    }
+
+    notifyListeners();
+  }
+
   // Tab index
   int _currentTab = 0;
   int get currentTab => _currentTab;
@@ -46,15 +83,31 @@ class HomeViewModel extends BaseViewModel {
     notifyListeners();
   }
 
-  // Discovered peers — keyed by IP, value includes name + lastSeen timestamp
+  // Discovered peers — keyed by IP, value includes name + avatar + lastSeen timestamp
   final Map<String, Map<String, dynamic>> _discoveredPeerMap = {};
   List<Map<String, String>> get discoveredPeers => _discoveredPeerMap.values
-      .map((p) => {'ip': p['ip'] as String, 'name': p['name'] as String})
+      .map((p) => {
+            'ip': p['ip'] as String,
+            'name': p['name'] as String,
+            'avatar': (p['avatar'] as String?) ?? '',
+          })
       .toList();
 
   // Chat list (conversations with messages)
   List<ChatListItem> _chatList = [];
   List<ChatListItem> get chatList => _chatList;
+
+  List<ChatListItem> get filteredChatList {
+    if (!_isSearching || _searchQuery.trim().isEmpty) {
+      return _chatList;
+    }
+    final q = _searchQuery.toLowerCase().trim();
+    return _chatList.where((chat) {
+      return chat.peerName.toLowerCase().contains(q) ||
+          chat.peerIp.contains(q) ||
+          (chat.lastMessage?.toLowerCase().contains(q) ?? false);
+    }).toList();
+  }
 
   // Group list
   List<GroupModel> _groups = [];
@@ -86,15 +139,16 @@ class HomeViewModel extends BaseViewModel {
 
   StreamSubscription? _socketSubscription;
   StreamSubscription? _discoverySubscription;
+  StreamSubscription? _profileSubscription;
   StreamSubscription? _messageSubscription;
   Timer? _peerExpiryTimer;
 
   HomeViewModel() {
     _fetchLocalIp();
     _listenToSocketEvents();
-    // Remove peers that haven't broadcast in 10 seconds
-    _peerExpiryTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      final cutoff = DateTime.now().subtract(const Duration(seconds: 10));
+    // Remove peers that haven't broadcast in 30 seconds (tolerates Wi-Fi packet drops)
+    _peerExpiryTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      final cutoff = DateTime.now().subtract(const Duration(seconds: 30));
       final staleIps = _discoveredPeerMap.entries
           .where((e) => (e.value['lastSeen'] as DateTime).isBefore(cutoff))
           .map((e) => e.key)
@@ -107,6 +161,11 @@ class HomeViewModel extends BaseViewModel {
         notifyListeners();
       }
     });
+
+    // Re-assert discovery periodically to ensure it stays active
+    Timer.periodic(const Duration(seconds: 15), (_) {
+      _socketService.startDiscovery();
+    });
   }
 
   Future<void> init(BuildContext context) async {
@@ -116,19 +175,49 @@ class HomeViewModel extends BaseViewModel {
       if (!context.mounted) return;
       await _showNameDialog(context);
     }
+    await refreshProfile();
     
     _socketService.startDiscovery();
     _discoverySubscription = _socketService.discoveredPeersStream.listen((peer) {
       final ip = peer['ip'];
       final peerName = peer['name'] ?? 'Unknown';
+      final avatar = peer['avatar'];
       if (ip == null || ip == _localIp) return;
-      final isNew = !_discoveredPeerMap.containsKey(ip);
-      // Update lastSeen on every broadcast (keeps peer fresh)
-      _discoveredPeerMap[ip] = {'ip': ip, 'name': peerName, 'lastSeen': DateTime.now()};
-      if (isNew) {
+      final oldEntry = _discoveredPeerMap[ip];
+      final isNew = oldEntry == null;
+      final nameChanged = oldEntry != null && oldEntry['name'] != peerName;
+      final avatarChanged = oldEntry != null && oldEntry['avatar'] != avatar;
+
+      _discoveredPeerMap[ip] = {
+        'ip': ip,
+        'name': peerName,
+        if (avatar != null && avatar.isNotEmpty) 'avatar': avatar,
+        'lastSeen': DateTime.now(),
+      };
+      if (isNew || nameChanged || avatarChanged) {
         _refreshChatList();
       }
       notifyListeners();
+    });
+
+    _profileSubscription = _socketService.profileUpdateStream.listen((update) {
+      if (update['isSelf'] == true) {
+        refreshProfile();
+      } else {
+        final ip = update['ip'] as String?;
+        final peerName = update['name'] as String? ?? 'Unknown';
+        final avatar = update['avatar'] as String?;
+        if (ip != null && ip != _localIp) {
+          _discoveredPeerMap[ip] = {
+            'ip': ip,
+            'name': peerName,
+            if (avatar != null && avatar.isNotEmpty) 'avatar': avatar,
+            'lastSeen': DateTime.now(),
+          };
+          _refreshChatList();
+          notifyListeners();
+        }
+      }
     });
     
     await _refreshChatList();
@@ -150,12 +239,17 @@ class HomeViewModel extends BaseViewModel {
     for (final ip in allPeerIps) {
       final lastMsg = await _chatRepository.getLastMessage(ip);
       final unread = await _chatRepository.getUnreadCount(ip, _localIp);
-      final peerName = _discoveredPeerMap[ip]?['name'] as String? ?? ip;
+      final discovered = _discoveredPeerMap[ip];
+      final savedName = await LocalDataSource().getPeerName(ip);
+      final savedAvatar = await LocalDataSource().getPeerAvatar(ip);
+      final peerName = discovered?['name'] as String? ?? savedName ?? ip;
+      final peerAvatar = discovered?['avatar'] as String? ?? savedAvatar;
       final isOnline = _discoveredPeerMap.containsKey(ip);
       
       items.add(ChatListItem(
         peerIp: ip,
         peerName: peerName,
+        peerAvatar: peerAvatar,
         lastMessage: lastMsg?.isDeletedForAll == true 
             ? '🚫 This message was deleted'
             : lastMsg?.attachmentType != null && (lastMsg?.content.isEmpty ?? true)
@@ -370,6 +464,7 @@ class HomeViewModel extends BaseViewModel {
   void dispose() {
     _socketSubscription?.cancel();
     _discoverySubscription?.cancel();
+    _profileSubscription?.cancel();
     _messageSubscription?.cancel();
     _peerExpiryTimer?.cancel();
     _socketService.stopDiscovery();

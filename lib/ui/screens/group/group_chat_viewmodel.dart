@@ -68,6 +68,8 @@ class GroupChatViewModel extends BaseViewModel {
     notifyListeners();
   }
 
+  Future<void> reloadChatHistory() => _loadChatHistory();
+
   Future<void> openGroup(String groupId) async {
     _groupId = groupId;
     SocketService.currentChatPeerIp = groupId; // Reuse to suppress notification
@@ -92,7 +94,7 @@ class GroupChatViewModel extends BaseViewModel {
         if (index != -1) {
           _messages[index].content = msg.replyToContent ?? '';
           _messages[index].isEdited = true;
-          await _chatRepository.updateMessage(_groupId, _messages[index]); // Group update uses the same for now, wait, need a method for group message update
+          await _chatRepository.updateGroupMessage(_groupId, _messages[index]);
           notifyListeners();
         }
         return;
@@ -181,7 +183,7 @@ class GroupChatViewModel extends BaseViewModel {
   }
 
   Timer? _typingDebounceTimer;
-  bool _isPeerTyping = false;
+  final bool _isPeerTyping = false;
   bool get isPeerTyping => _isPeerTyping;
 
   Future<void> editMessage(String messageId, String newContent) async {
@@ -194,7 +196,7 @@ class GroupChatViewModel extends BaseViewModel {
     msg.content = newContent;
     msg.isEdited = true;
     
-    await _chatRepository.updateMessage(_groupId, msg);
+    await _chatRepository.updateGroupMessage(_groupId, msg);
     notifyListeners();
 
     final editCmd = MessageModel(
@@ -215,7 +217,7 @@ class GroupChatViewModel extends BaseViewModel {
     if (index == -1) return;
 
     _messages[index].isDeletedForMe = true;
-    await _chatRepository.updateMessage(_groupId, _messages[index]);
+    await _chatRepository.updateGroupMessage(_groupId, _messages[index]);
     notifyListeners();
   }
 
@@ -226,7 +228,7 @@ class GroupChatViewModel extends BaseViewModel {
     final msg = _messages[index];
     msg.isDeletedForAll = true;
     
-    await _chatRepository.updateMessage(_groupId, msg);
+    await _chatRepository.updateGroupMessage(_groupId, msg);
     notifyListeners();
 
     final delCmd = MessageModel(
@@ -255,7 +257,7 @@ class GroupChatViewModel extends BaseViewModel {
       } catch (_) {}
     }
     
-    await _chatRepository.updateMessage(_groupId, msg);
+    await _chatRepository.updateGroupMessage(_groupId, msg);
     notifyListeners();
 
     if (_isConnected) {

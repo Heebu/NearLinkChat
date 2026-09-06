@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:stacked/stacked.dart';
+import 'package:flutter_background_service/flutter_background_service.dart';
 import '../../../data/sources/local_data_source.dart';
 import '../../../core/services/socket_service.dart';
 
@@ -46,7 +47,10 @@ class ProfileViewModel extends BaseViewModel {
   Future<void> updateName(String newName) async {
     _name = newName;
     await _dataSource.saveUserName(newName);
-    await SocketService().loadProfile();
+    try {
+      FlutterBackgroundService().invoke('set_name', {'name': newName});
+    } catch (_) {}
+    await SocketService().broadcastProfileUpdate();
     notifyListeners();
   }
 
@@ -81,6 +85,7 @@ class ProfileViewModel extends BaseViewModel {
 
         _avatarPath = savedPath;
         await _dataSource.saveProfileImage(savedPath);
+        await SocketService().broadcastProfileUpdate();
         notifyListeners();
       }
     } catch (e) {
@@ -97,6 +102,7 @@ class ProfileViewModel extends BaseViewModel {
     }
     _avatarPath = null;
     await _dataSource.saveProfileImage('');
+    await SocketService().broadcastProfileUpdate();
     notifyListeners();
   }
 }

@@ -1,16 +1,25 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:stacked/stacked.dart';
 import '../../../core/constants/app_color.dart';
 
+import 'package:get/get.dart' hide GetNumUtils;
 import '../chat/community_chat_view.dart';
 import '../profile/profile_view.dart';
-import '../settings/settings_view.dart';
+import '../settings/storage_settings_view.dart';
+import '../settings/theme_settings_view.dart';
+import '../settings/language_settings_view.dart';
+import '../settings/privacy_settings_view.dart';
+import '../settings/notification_settings_view.dart';
+import '../settings/chat_preferences_view.dart';
+import '../settings/help_settings_view.dart';
 import '../group/create_group_view.dart';
 import '../group/group_chat_view.dart';
 import 'call_history_view.dart';
 import 'home_viewmodel.dart';
+import '../../../data/models/message_model.dart';
 
 class HomeView extends StackedView<HomeViewModel> {
   const HomeView({super.key});
@@ -62,22 +71,22 @@ class HomeView extends StackedView<HomeViewModel> {
           BottomNavigationBarItem(
             icon: const Icon(Icons.chat_bubble_rounded),
             activeIcon: const Icon(Icons.chat_bubble_rounded),
-            label: 'Chats',
+            label: 'chats'.tr,
           ),
           BottomNavigationBarItem(
             icon: const Icon(Icons.group_outlined),
             activeIcon: const Icon(Icons.group),
-            label: 'Groups',
+            label: 'groups'.tr,
           ),
           BottomNavigationBarItem(
             icon: const Icon(Icons.call_outlined),
             activeIcon: const Icon(Icons.call),
-            label: 'Calls',
+            label: 'calls'.tr,
           ),
           BottomNavigationBarItem(
             icon: const Icon(Icons.settings_outlined),
             activeIcon: const Icon(Icons.settings),
-            label: 'Settings',
+            label: 'settings'.tr,
           ),
         ],
       ),
@@ -119,18 +128,53 @@ class HomeView extends StackedView<HomeViewModel> {
         // App Bar
         _buildChatAppBar(context, viewModel),
         // Connection Status
-        _buildConnectionBanner(viewModel),
-        // Chat List
+        if (!viewModel.isSearching) _buildConnectionBanner(viewModel),
+        // Chat List or Search Results
         Expanded(
-          child: viewModel.chatList.isEmpty && viewModel.discoveredPeers.isEmpty
-              ? _buildEmptyChats()
-              : _buildChatListView(context, viewModel),
+          child: viewModel.isSearching
+              ? _buildSearchResults(context, viewModel)
+              : viewModel.chatList.isEmpty && viewModel.discoveredPeers.isEmpty
+                  ? _buildEmptyChats()
+                  : _buildChatListView(context, viewModel),
         ),
       ],
     );
   }
 
   Widget _buildChatAppBar(BuildContext context, HomeViewModel viewModel) {
+    if (viewModel.isSearching) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        color: AppColors.darkSurface,
+        child: Row(
+          children: [
+            IconButton(
+              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              onPressed: viewModel.toggleSearch,
+            ),
+            Expanded(
+              child: TextField(
+                autofocus: true,
+                style: GoogleFonts.poppins(color: Colors.white, fontSize: 16),
+                cursorColor: AppColors.primary,
+                decoration: InputDecoration(
+                  hintText: "Search chats or messages...",
+                  hintStyle: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 15),
+                  border: InputBorder.none,
+                ),
+                onChanged: viewModel.search,
+              ),
+            ),
+            if (viewModel.searchQuery.isNotEmpty)
+              IconButton(
+                icon: const Icon(Icons.clear, color: AppColors.textSecondary),
+                onPressed: () => viewModel.search(''),
+              ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       color: AppColors.darkSurface,
@@ -149,8 +193,8 @@ class HomeView extends StackedView<HomeViewModel> {
           const SizedBox(width: 8),
           IconButton(
             onPressed: viewModel.toggleSearch,
-            icon: Icon(
-              viewModel.isSearching ? Icons.close : Icons.search,
+            icon: const Icon(
+              Icons.search,
               color: AppColors.textSecondary,
             ),
           ),
@@ -194,6 +238,118 @@ class HomeView extends StackedView<HomeViewModel> {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSearchResults(BuildContext context, HomeViewModel viewModel) {
+    if (viewModel.searchQuery.trim().isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.search, size: 64, color: AppColors.textSecondary),
+            const SizedBox(height: 12),
+            Text(
+              "Type to search peers or messages",
+              style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 14),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final chats = viewModel.filteredChatList;
+    final messages = viewModel.searchResults;
+
+    if (chats.isEmpty && messages.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.search_off, size: 64, color: AppColors.textSecondary),
+            const SizedBox(height: 12),
+            Text(
+              "No results found for \"${viewModel.searchQuery}\"",
+              style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 14),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        if (chats.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            child: Text(
+              "CHATS",
+              style: GoogleFonts.poppins(
+                color: AppColors.primary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.0,
+              ),
+            ),
+          ),
+          ...chats.asMap().entries.map((e) => _buildChatTile(context, viewModel, e.value, e.key)),
+        ],
+        if (messages.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            child: Text(
+              "MESSAGES (${messages.length})",
+              style: GoogleFonts.poppins(
+                color: AppColors.primary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.0,
+              ),
+            ),
+          ),
+          ...messages.map((msg) => _buildSearchMessageTile(context, viewModel, msg)),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSearchMessageTile(BuildContext context, HomeViewModel viewModel, MessageModel msg) {
+    return Material(
+      color: Colors.transparent,
+      child: ListTile(
+        onTap: () => viewModel.openChat(context, msg.senderId, msg.senderName),
+        leading: CircleAvatar(
+          radius: 20,
+          backgroundColor: AppColors.primary.withValues(alpha: 0.15),
+          child: Text(
+            msg.senderName.isNotEmpty ? msg.senderName[0].toUpperCase() : '?',
+            style: GoogleFonts.poppins(color: AppColors.primary, fontWeight: FontWeight.bold),
+          ),
+        ),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                msg.senderName,
+                style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Text(
+              viewModel.formatTime(msg.timestamp),
+              style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 11),
+            ),
+          ],
+        ),
+        subtitle: Text(
+          msg.content,
+          style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     );
   }
@@ -244,9 +400,9 @@ class HomeView extends StackedView<HomeViewModel> {
         children: [
           Icon(Icons.chat_bubble_outline, size: 80, color: AppColors.textSecondary.withValues(alpha: 0.3))
               .animate(onPlay: (c) => c.repeat())
-              .scale(begin: const Offset(1, 1), end: const Offset(1.05, 1.05), duration: 2.seconds)
+              .scale(begin: const Offset(1, 1), end: const Offset(1.05, 1.05), duration: const Duration(seconds: 2))
               .then()
-              .scale(begin: const Offset(1.05, 1.05), end: const Offset(1, 1), duration: 2.seconds),
+              .scale(begin: const Offset(1.05, 1.05), end: const Offset(1, 1), duration: const Duration(seconds: 2)),
           const SizedBox(height: 20),
           Text(
             "No conversations yet",
@@ -289,14 +445,23 @@ class HomeView extends StackedView<HomeViewModel> {
                   CircleAvatar(
                     radius: 26,
                     backgroundColor: AppColors.primary.withValues(alpha: 0.15),
-                    child: Text(
-                      chat.peerName.isNotEmpty ? chat.peerName[0].toUpperCase() : '?',
-                      style: GoogleFonts.poppins(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                      ),
-                    ),
+                    backgroundImage: chat.peerAvatar != null &&
+                            chat.peerAvatar!.isNotEmpty &&
+                            File(chat.peerAvatar!).existsSync()
+                        ? FileImage(File(chat.peerAvatar!))
+                        : null,
+                    child: chat.peerAvatar != null &&
+                            chat.peerAvatar!.isNotEmpty &&
+                            File(chat.peerAvatar!).existsSync()
+                        ? null
+                        : Text(
+                            chat.peerName.isNotEmpty ? chat.peerName[0].toUpperCase() : '?',
+                            style: GoogleFonts.poppins(
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                            ),
+                          ),
                   ),
                   if (chat.isOnline)
                     Positioned(
@@ -602,7 +767,7 @@ class HomeView extends StackedView<HomeViewModel> {
       children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          color: AppColors.darkSurface,
+          // color: AppColors.darkSurface,
           child: Text(
             "Settings",
             style: GoogleFonts.poppins(
@@ -621,28 +786,39 @@ class HomeView extends StackedView<HomeViewModel> {
               const SizedBox(height: 24),
               // Settings Groups
               _buildSettingsGroup([
-                _settingsTile(Icons.lock_outline, 'Privacy', 'Last seen, read receipts', () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsView()));
+                _settingsTile(Icons.lock_outline, 'privacy'.tr, 'Last seen, read receipts', () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacySettingsView()));
                 }),
-                _settingsTile(Icons.notifications_outlined, 'Notifications', 'Message, group notifications', () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsView()));
+                _settingsTile(Icons.notifications_outlined, 'notifications'.tr, 'notifications_sub'.tr, () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationSettingsView()));
                 }),
-                _settingsTile(Icons.storage_outlined, 'Storage', 'Network and storage usage', () {}),
+                _settingsTile(Icons.storage_outlined, 'storage_and_data'.tr, 'storage_sub'.tr, () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const StorageSettingsView()));
+                }),
               ]),
               const SizedBox(height: 16),
               _buildSettingsGroup([
-                _settingsTile(Icons.palette_outlined, 'Theme', 'Dark mode', () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsView()));
+                _settingsTile(Icons.palette_outlined, 'theme'.tr, viewModel.currentTheme, () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const ThemeSettingsView()))
+                      .then((_) => viewModel.refreshProfile());
                 }),
-                _settingsTile(Icons.text_fields, 'Chat Settings', 'Font size, wallpaper', () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsView()));
+                _settingsTile(Icons.text_fields, 'chat_preferences'.tr, 'chat_preferences_sub'.tr, () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatPreferencesView()))
+                      .then((_) => viewModel.refreshProfile());
                 }),
-                _settingsTile(Icons.language, 'App Language', 'English', () {}),
+                _settingsTile(Icons.language, 'app_language'.tr, viewModel.currentLanguage, () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const LanguageSettingsView()))
+                      .then((_) => viewModel.refreshProfile());
+                }),
               ]),
               const SizedBox(height: 16),
               _buildSettingsGroup([
-                _settingsTile(Icons.help_outline, 'Help', 'FAQ, contact us', () {}),
-                _settingsTile(Icons.info_outline, 'About', 'NearLink v1.0.0', () {}),
+                _settingsTile(Icons.help_outline, 'help'.tr, 'help_sub'.tr, () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpSettingsView()));
+                }),
+                _settingsTile(Icons.info_outline, 'About', 'NearLink v1.0.0 (P2P Mesh)', () {
+                  _showAboutDialog(context);
+                }),
               ]),
               const SizedBox(height: 24),
               // Network Info
@@ -726,8 +902,9 @@ class HomeView extends StackedView<HomeViewModel> {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () {
-          Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileView()));
+        onTap: () async {
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileView()));
+          await viewModel.refreshProfile();
         },
         borderRadius: BorderRadius.circular(16),
         child: Container(
@@ -741,7 +918,23 @@ class HomeView extends StackedView<HomeViewModel> {
               CircleAvatar(
                 radius: 32,
                 backgroundColor: AppColors.primary.withValues(alpha: 0.15),
-                child: const Icon(Icons.person, color: AppColors.primary, size: 32),
+                backgroundImage: viewModel.localAvatar != null &&
+                        viewModel.localAvatar!.isNotEmpty &&
+                        File(viewModel.localAvatar!).existsSync()
+                    ? FileImage(File(viewModel.localAvatar!))
+                    : null,
+                child: viewModel.localAvatar != null &&
+                        viewModel.localAvatar!.isNotEmpty &&
+                        File(viewModel.localAvatar!).existsSync()
+                    ? null
+                    : Text(
+                        viewModel.localName.isNotEmpty ? viewModel.localName[0].toUpperCase() : '?',
+                        style: GoogleFonts.poppins(
+                          color: AppColors.primary,
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -749,16 +942,24 @@ class HomeView extends StackedView<HomeViewModel> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      viewModel.localIp,
+                      viewModel.localName,
                       style: GoogleFonts.poppins(
                         color: Colors.white,
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
+                    const SizedBox(height: 2),
                     Text(
-                      'Hey there! I am using NearLink',
+                      viewModel.localAbout,
                       style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      viewModel.localIp,
+                      style: GoogleFonts.poppins(color: AppColors.primary, fontSize: 11),
                     ),
                   ],
                 ),
@@ -772,11 +973,10 @@ class HomeView extends StackedView<HomeViewModel> {
   }
 
   Widget _buildSettingsGroup(List<Widget> children) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.darkSurface,
-        borderRadius: BorderRadius.circular(16),
-      ),
+    return Material(
+      color: AppColors.darkSurface,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         children: children
             .asMap()
@@ -809,6 +1009,41 @@ class HomeView extends StackedView<HomeViewModel> {
     );
   }
 
+  void _showAboutDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface(context),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            const Icon(Icons.hub_rounded, color: AppColors.primary),
+            const SizedBox(width: 10),
+            Text('NearLink', style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: AppColors.text(context))),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Version 1.0.0', style: GoogleFonts.poppins(color: AppColors.primary, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            Text(
+              'High-speed local peer-to-peer messenger for chats, voice notes, media sharing, and WebRTC calls over local Wi-Fi and hot-spots with 0 data usage.',
+              style: GoogleFonts.poppins(color: AppColors.textSub(context), fontSize: 13),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('Close', style: GoogleFonts.poppins(color: AppColors.primary, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ─── New Chat Sheet ──────────────────────────────────────────────
   void _showNewChatSheet(BuildContext context, HomeViewModel viewModel) {
     showModalBottomSheet(
@@ -833,7 +1068,7 @@ class HomeView extends StackedView<HomeViewModel> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               child: Text(
                 "Start a New Chat",
                 style: GoogleFonts.poppins(
@@ -843,6 +1078,30 @@ class HomeView extends StackedView<HomeViewModel> {
                 ),
               ),
             ),
+            ListTile(
+              leading: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.dialpad, color: AppColors.primary, size: 20),
+              ),
+              title: Text(
+                "Connect via IP Address",
+                style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w500),
+              ),
+              subtitle: Text(
+                "Direct connection without discovery",
+                style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12),
+              ),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: AppColors.textSecondary),
+              onTap: () {
+                Navigator.pop(context);
+                _showManualIpDialog(context, viewModel);
+              },
+            ),
+            const Divider(color: AppColors.divider, height: 1),
             if (viewModel.discoveredPeers.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(40),
@@ -868,10 +1127,19 @@ class HomeView extends StackedView<HomeViewModel> {
                     return ListTile(
                       leading: CircleAvatar(
                         backgroundColor: AppColors.primary.withValues(alpha: 0.15),
-                        child: Text(
-                          (peer['name'] ?? '?')[0].toUpperCase(),
-                          style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold),
-                        ),
+                        backgroundImage: peer['avatar'] != null &&
+                                peer['avatar']!.isNotEmpty &&
+                                File(peer['avatar']!).existsSync()
+                            ? FileImage(File(peer['avatar']!))
+                            : null,
+                        child: peer['avatar'] != null &&
+                                peer['avatar']!.isNotEmpty &&
+                                File(peer['avatar']!).existsSync()
+                            ? null
+                            : Text(
+                                (peer['name'] ?? '?')[0].toUpperCase(),
+                                style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold),
+                              ),
                       ),
                       title: Text(
                         peer['name'] ?? 'Unknown',
@@ -902,6 +1170,70 @@ class HomeView extends StackedView<HomeViewModel> {
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  void _showManualIpDialog(BuildContext context, HomeViewModel viewModel) {
+    final ipController = TextEditingController();
+    final nameController = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.darkSurface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          "Connect via IP",
+          style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              "Enter the other person's IP address (shown at the top of their NearLink screen):",
+              style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: ipController,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                hintText: "e.g. 192.168.1.5",
+                prefixIcon: Icon(Icons.lan, color: AppColors.primary),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: nameController,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                hintText: "Peer Name (optional)",
+                prefixIcon: Icon(Icons.person, color: AppColors.primary),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Cancel"),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+            onPressed: () {
+              final ip = ipController.text.trim();
+              final name = nameController.text.trim();
+              if (ip.isNotEmpty) {
+                Navigator.pop(ctx);
+                viewModel.connectToPeer(context, ip, name.isNotEmpty ? name : ip);
+              }
+            },
+            child: const Text("Connect", style: TextStyle(color: Colors.white)),
+          ),
+        ],
       ),
     );
   }

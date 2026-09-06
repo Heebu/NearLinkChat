@@ -17,7 +17,7 @@ class GroupInfoViewModel extends BaseViewModel {
   bool get isAdmin => _group?.isAdmin(localIp) ?? false;
   bool get isCreator => _group?.isCreator(localIp) ?? false;
 
-  Map<String, String> _availablePeers = {};
+  final Map<String, String> _availablePeers = {};
   Map<String, String> get availablePeers => _availablePeers;
 
   Future<void> init(String groupId) async {

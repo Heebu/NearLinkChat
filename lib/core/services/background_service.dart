@@ -67,6 +67,9 @@ void onStart(ServiceInstance service) async {
   // Initialize SocketService in SERVICE MODE
   await SocketService().init(isServiceMode: true, serviceInstance: service);
 
+  // Automatically start discovery so peers can detect this device without waiting for UI triggers
+  SocketService().startDiscovery();
+
   // Handle Commands from UI
   service.on('connect_to_host').listen((event) {
     if (event != null) {
@@ -81,6 +84,12 @@ void onStart(ServiceInstance service) async {
   service.on('set_local_ip').listen((event) {
     if (event != null && event['ip'] != null) {
       SocketService().setLocalIp(event['ip'] as String);
+    }
+  });
+
+  service.on('set_name').listen((event) {
+    if (event != null && event['name'] != null) {
+      SocketService().deviceName = event['name'] as String;
     }
   });
 

@@ -21,9 +21,9 @@ import '../../widgets/audio_player_widget.dart';
 import 'package:stacked/stacked.dart';
 import '../../../core/constants/app_color.dart';
 import '../../../data/models/message_model.dart';
-import '../call/call_view.dart';
 import 'group_chat_viewmodel.dart';
 import 'group_info_view.dart';
+import '../../widgets/forward_message_sheet.dart';
 
 class GroupChatView extends StatelessWidget {
   final String groupId;
@@ -548,9 +548,12 @@ class GroupChatView extends StatelessWidget {
                       model.toggleStar(msg.id);
                     },
                   ),
-                  _menuQuickAction(Icons.shortcut, 'Forward', () {
+                  _menuQuickAction(Icons.shortcut, 'Forward', () async {
                     Navigator.pop(context);
-                    model.forwardMessage(msg);
+                    final didForward = await ForwardMessageSheet.show(context, msg);
+                    if (didForward == true) {
+                      model.reloadChatHistory();
+                    }
                   }),
                 ],
               ),
@@ -925,7 +928,7 @@ class _ChatInputAreaState extends State<_ChatInputArea> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     decoration: BoxDecoration(
-                      color: AppColors.darkBackground,
+                      color: Colors.transparent,
                       borderRadius: BorderRadius.circular(24),
                     ),
                     child: Row(
@@ -939,6 +942,8 @@ class _ChatInputAreaState extends State<_ChatInputArea> {
                               hintText: "Message",
                               hintStyle: TextStyle(color: AppColors.textSecondary),
                               border: InputBorder.none,
+                              filled: true,
+                              fillColor: Colors.transparent,
                             ),
                             onChanged: widget.onTyping,
                             onSubmitted: (_) => _send(),

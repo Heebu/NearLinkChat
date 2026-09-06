@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:gal/gal.dart';
 import 'package:stacked/stacked.dart';
 import '../../../data/models/message_model.dart';
+import '../../../data/models/chat_settings_model.dart';
 import '../../../data/repositories/chat_repository.dart';
 import '/core/services/socket_service.dart';
 import '/core/services/file_server_service.dart';
@@ -24,11 +25,66 @@ class ChatViewModel extends BaseViewModel {
   late String _peerIp;
   String get peerIp => _peerIp;
 
+  String _peerName = '';
+  String get peerName => _peerName;
+
+  String? _peerAvatar;
+  String? get peerAvatar => _peerAvatar;
+
+  StreamSubscription? _profileSubscription;
+
   final List<MessageModel> _messages = [];
   List<MessageModel> get messages => _messages;
 
+  bool _isSearching = false;
+  bool get isSearching => _isSearching;
+
+  String _searchQuery = '';
+  String get searchQuery => _searchQuery;
+
+  List<MessageModel> get displayedMessages {
+    if (!_isSearching || _searchQuery.trim().isEmpty) {
+      return _messages;
+    }
+    final q = _searchQuery.toLowerCase().trim();
+    return _messages.where((m) =>
+      m.content.toLowerCase().contains(q) ||
+      (m.attachmentName?.toLowerCase().contains(q) ?? false)
+    ).toList();
+  }
+
+  void toggleSearch() {
+    _isSearching = !_isSearching;
+    if (!_isSearching) {
+      _searchQuery = '';
+    }
+    notifyListeners();
+  }
+
+  void updateSearchQuery(String query) {
+    _searchQuery = query;
+    notifyListeners();
+  }
+
   MessageModel? _replyingTo;
   MessageModel? get replyingTo => _replyingTo;
+
+  ChatSettingsModel? _settings;
+  ChatSettingsModel? get settings => _settings;
+  bool get isBlocked => _settings?.isBlocked ?? false;
+
+  Future<void> loadChatSettings() async {
+    _settings = await _chatRepository.getChatSettings(_peerIp);
+    notifyListeners();
+  }
+
+  Future<void> unblockContact() async {
+    if (_settings != null) {
+      _settings = _settings!.copyWith(isBlocked: false);
+      await _chatRepository.saveChatSettings(_peerIp, _settings!);
+      notifyListeners();
+    }
+  }
 
   StreamSubscription? _messageSubscription;
   StreamSubscription? _messageStatusSubscription;
@@ -64,17 +120,51 @@ class ChatViewModel extends BaseViewModel {
     notifyListeners();
   }
 
-  Future<void> connectToPeer(String peerIp) async {
+  Future<void> reloadChatHistory() => _loadChatHistory();
+
+  Future<void> connectToPeer(String peerIp, {String? initialPeerName}) async {
     _peerIp = peerIp;
     SocketService.currentChatPeerIp = peerIp;
     Logger.log("Opening chat for $_peerIp...");
 
+    if (initialPeerName != null && initialPeerName.isNotEmpty) {
+      _peerName = initialPeerName;
+    } else {
+      final savedName = await LocalDataSource().getPeerName(peerIp);
+      _peerName = (savedName != null && savedName.isNotEmpty) ? savedName : peerIp;
+    }
+    _peerAvatar = await LocalDataSource().getPeerAvatar(peerIp);
+    notifyListeners();
+
+    _profileSubscription?.cancel();
+    _profileSubscription = _socketService.profileUpdateStream.listen((update) {
+      if (update['ip'] == _peerIp) {
+        if (update['name'] != null && (update['name'] as String).isNotEmpty) {
+          _peerName = update['name'] as String;
+        }
+        if (update['avatarPath'] != null) {
+          _peerAvatar = update['avatarPath'] as String;
+        }
+        notifyListeners();
+      }
+    });
+
     await _fetchLocalIp();
     await _loadUserName();
     await _loadChatHistory();
+    await loadChatSettings();
 
     // Listen to messages from SocketService
     _messageSubscription = _socketService.messageStream.listen((msg) async {
+      // Discard messages if this contact is blocked
+      if (isBlocked) return;
+
+      // STRICT ISOLATION: Discard any group or community messages in DMs
+      if (msg.groupId != null) return;
+
+      // STRICT ISOLATION: Only accept messages from this specific peer
+      if (msg.senderId != _peerIp) return;
+
       // Skip our own messages echoed back by the server
       if (msg.senderId == _localIp) return;
 
@@ -217,6 +307,12 @@ class ChatViewModel extends BaseViewModel {
 
   void sendMessage(String text, {String? attachmentPath, String? attachmentType, bool isViewOnce = false}) async {
     if (text.isEmpty && attachmentPath == null) return;
+
+    if (isBlocked) {
+      _sendError = "Cannot send message to a blocked contact.";
+      notifyListeners();
+      return;
+    }
 
     // Auto-reconnect if needed before sending
     if (!_isConnected) {
@@ -449,6 +545,7 @@ class ChatViewModel extends BaseViewModel {
     _messageSubscription?.cancel();
     _messageStatusSubscription?.cancel();
     _typingSubscription?.cancel();
+    _profileSubscription?.cancel();
     super.dispose();
   }
 }

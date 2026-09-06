@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class LocalDataSource {
@@ -40,6 +41,32 @@ class LocalDataSource {
   Future<String> getAbout() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(keyAbout) ?? 'Hey there! I am using NearLink';
+  }
+
+  // --- Peer Profiles ---
+
+  Future<void> savePeerProfile(String peerIp, {String? name, String? avatarPath}) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (name != null && name.isNotEmpty) {
+      await prefs.setString('peer_name_$peerIp', name);
+    }
+    if (avatarPath != null) {
+      await prefs.setString('peer_avatar_$peerIp', avatarPath);
+    }
+  }
+
+  Future<String?> getPeerName(String peerIp) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('peer_name_$peerIp');
+  }
+
+  Future<String?> getPeerAvatar(String peerIp) async {
+    final prefs = await SharedPreferences.getInstance();
+    final path = prefs.getString('peer_avatar_$peerIp');
+    if (path != null && path.isNotEmpty && File(path).existsSync()) {
+      return path;
+    }
+    return null;
   }
 
   // --- App Settings ---
@@ -92,5 +119,81 @@ class LocalDataSource {
   Future<bool> getReadReceipts() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(keyReadReceipts) ?? true;
+  }
+
+  // --- Language Settings ---
+  static const String keyLanguage = 'app_language'; // 'en', 'fr', 'pcm'
+
+  Future<void> saveLanguage(String langCode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(keyLanguage, langCode);
+  }
+
+  Future<String> getLanguage() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(keyLanguage) ?? 'en';
+  }
+
+  // --- Storage & Media Auto-Download ---
+  static const String keyAutoDownloadPhotos = 'auto_download_photos';
+  static const String keyAutoDownloadAudio = 'auto_download_audio';
+  static const String keyAutoDownloadDocs = 'auto_download_docs';
+
+  Future<void> saveAutoDownload(String type, bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('auto_download_$type', enabled);
+  }
+
+  Future<bool> getAutoDownload(String type) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool('auto_download_$type') ?? true;
+  }
+
+  // --- Chat Preferences ---
+  static const String keyEnterIsSend = 'enter_is_send';
+  static const String keyMediaVisibility = 'media_visibility';
+
+  Future<void> saveEnterIsSend(bool val) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(keyEnterIsSend, val);
+  }
+
+  Future<bool> getEnterIsSend() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(keyEnterIsSend) ?? false;
+  }
+
+  Future<void> saveMediaVisibility(bool val) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(keyMediaVisibility, val);
+  }
+
+  Future<bool> getMediaVisibility() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(keyMediaVisibility) ?? true;
+  }
+
+  // --- Notification Preferences ---
+  static const String keySoundEnabled = 'notif_sound';
+  static const String keyVibrationEnabled = 'notif_vibration';
+
+  Future<void> saveNotificationSound(bool val) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(keySoundEnabled, val);
+  }
+
+  Future<bool> getNotificationSound() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(keySoundEnabled) ?? true;
+  }
+
+  Future<void> saveNotificationVibration(bool val) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(keyVibrationEnabled, val);
+  }
+
+  Future<bool> getNotificationVibration() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(keyVibrationEnabled) ?? true;
   }
 }

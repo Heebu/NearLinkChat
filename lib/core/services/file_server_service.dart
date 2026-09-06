@@ -26,11 +26,12 @@ class FileServerService {
       _server!.listen((HttpRequest request) async {
         final uriPath = request.uri.path;
         if (uriPath.startsWith('/files/')) {
-          final filename = Uri.decodeComponent(uriPath.replaceFirst('/files/', ''));
+          final rawFilename = Uri.decodeComponent(uriPath.replaceFirst('/files/', ''));
+          final filename = p.basename(rawFilename);
           final filePath = p.join(_attachmentsDir!, filename);
           final file = File(filePath);
 
-          if (await file.exists()) {
+          if (p.isWithin(_attachmentsDir!, file.path) && await file.exists()) {
             request.response.headers.add('Content-Type', 'application/octet-stream');
             await file.openRead().pipe(request.response);
           } else {

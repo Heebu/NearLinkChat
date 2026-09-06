@@ -23,6 +23,8 @@ class AppColors {
   // Text
   static const Color textDark = Color(0xFFECEDEE);
   static const Color textLight = Color(0xFF1A1A1A);
+  static const Color lightTextPrimary = Color(0xFF111B21);
+  static const Color lightTextSecondary = Color(0xFF667781);
   static const Color textSecondary = Color(0xFF8696A0);
 
   // Status
@@ -40,6 +42,28 @@ class AppColors {
   static const Color divider = Color(0xFF233138);
   static const Color unreadBadge = Color(0xFF25D366);
   static const Color starColor = Color(0xFFFFD700);
+
+  // Theme-aware Context Helpers
+  static bool isDark(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark;
+
+  static Color background(BuildContext context) =>
+      isDark(context) ? darkBackground : lightBackground;
+
+  static Color surface(BuildContext context) =>
+      isDark(context) ? darkSurface : lightSurface;
+
+  static Color elevated(BuildContext context) =>
+      isDark(context) ? darkElevated : Colors.white;
+
+  static Color text(BuildContext context) =>
+      isDark(context) ? textDark : lightTextPrimary;
+
+  static Color textSub(BuildContext context) =>
+      isDark(context) ? textSecondary : lightTextSecondary;
+
+  static Color border(BuildContext context) =>
+      isDark(context) ? Colors.white12 : Colors.grey.shade300;
 
   // Gradients
   static const LinearGradient primaryGradient = LinearGradient(

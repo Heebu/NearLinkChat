@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
+import 'package:path/path.dart' as p;
 import '../../data/models/message_model.dart';
 import '../../data/sources/local_data_source.dart';
+import 'file_server_service.dart';
 import '/core/utils/logger.dart';
 
 typedef MessageHandler = void Function(Map<String, dynamic> message);
@@ -91,6 +94,13 @@ class SocketService {
 
   Timer? _discoveryTimer;
   String deviceName = "Unknown Device";
+  String? deviceAvatarPath;
+  String? deviceAvatarServedName;
+
+  final StreamController<Map<String, dynamic>> _profileUpdateController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  Stream<Map<String, dynamic>> get profileUpdateStream =>
+      _profileUpdateController.stream;
 
   // UI-side state mirrors (only meaningful in UI mode)
   bool _uiIsConnected = false;
@@ -105,20 +115,125 @@ class SocketService {
       deviceName = name;
       Logger.log("👤 Loaded profile name: $deviceName");
     }
+    final avatar = await dataSource.getProfileImage();
+    if (avatar != null && avatar.isNotEmpty && File(avatar).existsSync()) {
+      deviceAvatarPath = avatar;
+      try {
+        deviceAvatarServedName = await FileServerService.prepareFileForSending(avatar);
+      } catch (e) {
+        Logger.log("Error preparing avatar for serving: $e");
+      }
+    } else {
+      deviceAvatarPath = null;
+      deviceAvatarServedName = null;
+    }
   }
 
-  void sendCallRequest(String peerIp) async {
+  Future<void> broadcastProfileUpdate() async {
+    await loadProfile();
+    final localIp = _cachedLocalIp ?? await getLocalIp();
+    if (localIp == null) return;
+
+    // 1. Notify local UI immediately
+    _profileUpdateController.add({
+      'ip': localIp,
+      'name': deviceName,
+      'avatar': deviceAvatarPath,
+      'isSelf': true,
+    });
+
+    if (!_isServiceMode) {
+      _instance._invokeEvent('broadcast_profile_update');
+    }
+
+    final payload = {
+      "type": "profile_update",
+      "name": deviceName,
+      "ip": localIp,
+      "avatar": deviceAvatarServedName,
+      "time": DateTime.now().toIso8601String(),
+    };
+
+    // 2. Broadcast via UDP to entire subnet
+    final rawJson = jsonEncode(payload);
+    final data = utf8.encode(rawJson);
+
+    if (_discoverySocket != null) {
+      final subnetBroadcast = _getSubnetBroadcast(localIp);
+      if (subnetBroadcast != "255.255.255.255") {
+        try {
+          _discoverySocket!.send(data, InternetAddress(subnetBroadcast), udpDiscoveryPort);
+        } catch (_) {}
+      }
+      try {
+        _discoverySocket!.send(data, InternetAddress("255.255.255.255"), udpDiscoveryPort);
+      } catch (_) {}
+    }
+
+    // 3. Send over active TCP connections
+    sendMessage(payload);
+  }
+
+  Future<void> _handlePeerProfileReceived(String senderIp, String peerName, String? avatarName) async {
+    String? localAvatarPath;
+    if (avatarName != null && avatarName.isNotEmpty) {
+      try {
+        final attachDir = await FileServerService.getAttachmentsDirectory();
+        final expectedPath = p.join(attachDir, avatarName);
+        if (await File(expectedPath).exists()) {
+          localAvatarPath = expectedPath;
+        } else {
+          localAvatarPath = await FileServerService.downloadFile(senderIp, avatarName);
+        }
+      } catch (e) {
+        Logger.log("Error downloading peer avatar: $e");
+      }
+    }
+
+    await LocalDataSource().savePeerProfile(senderIp, name: peerName, avatarPath: localAvatarPath ?? '');
+
+    final peer = {
+      "ip": senderIp,
+      "name": peerName,
+      if (localAvatarPath != null) "avatar": localAvatarPath,
+    };
+
+    if (_instance._isServiceMode) {
+      _instance._invokeEvent('discovery_update', peer);
+      _instance._invokeEvent('profile_update', {
+        "ip": senderIp,
+        "name": peerName,
+        "avatarPath": localAvatarPath,
+        "isSelf": false,
+      });
+    }
+    _discoveredPeersController.add(Map<String, String>.from(peer));
+    _profileUpdateController.add({
+      "ip": senderIp,
+      "name": peerName,
+      "avatarPath": localAvatarPath,
+      "isSelf": false,
+    });
+  }
+
+  void sendCallRequest(String peerIp, {bool isVideo = false}) async {
     final localIp = await getLocalIp();
     sendMessage({
       'type': 'call',
+      'isVideo': isVideo,
+      'targetIp': peerIp,
       'fromIp': localIp ?? 'Unknown',
       'fromName': deviceName,
+      'fromAvatar': deviceAvatarServedName,
       'callId': DateTime.now().millisecondsSinceEpoch.toString(),
     });
   }
 
-  void acceptCall() {
-    sendMessage({'type': 'call_accepted'});
+  void acceptCall({bool isVideo = false}) {
+    sendMessage({
+      'type': 'call_accepted',
+      'isVideo': isVideo,
+    });
     onCallAccepted?.call();
   }
 
@@ -209,10 +324,32 @@ class SocketService {
                 _seenMessages.add(msgId);
                 if (_seenMessages.length > 500) _seenMessages.clear(); // keep memory low
 
-                // If it's a join message, record the name
-                if (msg['type'] == 'join') {
-                  _connectedPeerNames[addr] = msg['name'] ?? 'Unknown';
+                // If it's a join or profile_update message, record the name and avatar
+                if (msg['type'] == 'join' || msg['type'] == 'profile_update') {
+                  final peerName = msg['name']?.toString() ?? 'Unknown';
+                  _connectedPeerNames[addr] = peerName;
                   _instance._connectionController.add('peer_updated');
+                  final senderIp = msg['fromIp']?.toString() ?? msg['ip']?.toString() ?? addr;
+                  final avatarName = msg['avatar']?.toString();
+                  _instance._handlePeerProfileReceived(senderIp, peerName, avatarName);
+
+                  if (msg['type'] == 'join' && isHost) {
+                    sendMessage({
+                      'type': 'profile_update',
+                      'name': _instance.deviceName,
+                      'fromIp': _instance._cachedLocalIp,
+                      'avatar': _instance.deviceAvatarServedName,
+                    });
+                  }
+                }
+
+                if (msg['type'] == 'call') {
+                  final fromIp = msg['fromIp']?.toString() ?? addr;
+                  final fromName = msg['fromName']?.toString();
+                  final fromAvatar = msg['fromAvatar']?.toString();
+                  if (fromName != null || fromAvatar != null) {
+                    _instance._handlePeerProfileReceived(fromIp, fromName ?? '', fromAvatar);
+                  }
                 }
 
                 _onMessageHandler?.call(msg);
@@ -257,9 +394,10 @@ class SocketService {
                              msg['type'] == 'call_end') {
                     _instance._invokeEvent('incoming_call', msg);
                     if (msg['type'] == 'call') {
+                      final isVideo = msg['isVideo'] == true;
                       _instance._showNotification(
-                        'Incoming Call',
-                        'From ${msg['from'] ?? 'Unknown'}',
+                        isVideo ? 'Incoming Video Call' : 'Incoming Call',
+                        'From ${msg['fromName'] ?? msg['fromIp'] ?? 'Unknown'}',
                       );
                     }
                   }
@@ -410,7 +548,7 @@ class SocketService {
       Logger.log("✅ Connected to $hostIp");
       
       // Send a join message immediately after connecting
-      sendMessage({'type': 'join', 'name': deviceName});
+      sendMessage({'type': 'join', 'name': deviceName, 'avatar': deviceAvatarServedName, 'fromIp': _cachedLocalIp});
 
       _onClientConnected?.call(hostIp);
       _connectionController.add('connected');
@@ -522,6 +660,20 @@ class SocketService {
   // Discovery (UDP Broadcast) — uses separate udpDiscoveryPort (5052)
   // ---------------------------------------------------------------------------
 
+  static const MethodChannel _networkChannel = MethodChannel('com.example.near_link/network');
+
+  /// Acquires Android WifiManager.MulticastLock so the Wi-Fi chip does not filter incoming UDP broadcasts
+  static Future<void> acquireMulticastLock() async {
+    if (Platform.isAndroid) {
+      try {
+        await _networkChannel.invokeMethod('acquireMulticastLock');
+        Logger.log("📶 Android MulticastLock acquired");
+      } catch (e) {
+        Logger.log("⚠️ Could not acquire MulticastLock: $e");
+      }
+    }
+  }
+
   void startDiscovery() async {
     if (!_instance._isServiceMode) {
       _instance._invokeEvent('start_discovery');
@@ -529,8 +681,8 @@ class SocketService {
     }
 
     try {
-      // Cache local IP for self-filtering
-      _cachedLocalIp = await getLocalIp();
+      // Cache local IP for self-filtering if not already set
+      _cachedLocalIp ??= await getLocalIp();
 
       // Use a SEPARATE socket for discovery (not the voice UDP socket)
       if (_discoverySocket == null) {
@@ -542,44 +694,73 @@ class SocketService {
             reusePort: true,
           );
         } catch (_) {
-          // reusePort not supported on this platform (some Android versions)
+          // reusePort not supported on some Android versions
           _discoverySocket = await RawDatagramSocket.bind(
             InternetAddress.anyIPv4,
             udpDiscoveryPort,
             reuseAddress: true,
           );
         }
-      }
-      _discoverySocket!.broadcastEnabled = true;
+        _discoverySocket!.broadcastEnabled = true;
 
-      Logger.log("📡 Discovery started on UDP port $udpDiscoveryPort");
-
-      // Listen for other peers' broadcasts
-      _discoverySocket!.listen((event) {
-        if (event == RawSocketEvent.read) {
-          final dg = _discoverySocket!.receive();
-          if (dg == null) return;
-          try {
-            final msg = jsonDecode(utf8.decode(dg.data));
-            if (msg["type"] == "discovery") {
-              final senderIp = msg["ip"];
-              // Filter out our own broadcasts using actual local IP
-              if (senderIp != _cachedLocalIp) {
-                final peer = {"ip": senderIp, "name": msg["name"] ?? "Unknown"};
-                if (_instance._isServiceMode) {
-                  _instance._invokeEvent('discovery_update', peer);
-                }
-                _discoveredPeersController.add(Map<String, String>.from(peer));
-              }
-            }
-          } catch (_) {}
+        // Join local SSDP/LAN multicast group for routers that filter standard 255.255.255.255
+        try {
+          _discoverySocket!.joinMulticast(InternetAddress("239.255.255.250"));
+        } catch (e) {
+          Logger.log("⚠️ Could not join multicast group: $e");
         }
-      });
+
+        Logger.log("📡 Discovery started on UDP port $udpDiscoveryPort");
+
+        // Listen for other peers' broadcasts
+        _discoverySocket!.listen((event) {
+          if (event == RawSocketEvent.read) {
+            final dg = _discoverySocket!.receive();
+            if (dg == null) return;
+            try {
+              final rawJson = utf8.decode(dg.data);
+              final msg = jsonDecode(rawJson);
+              if (msg is Map && (msg["type"] == "discovery" || msg["type"] == "discovery_reply" || msg["type"] == "profile_update")) {
+                final senderIp = msg["ip"]?.toString() ?? dg.address.address;
+                // Filter out our own broadcasts using actual local IP
+                if (senderIp != _cachedLocalIp && senderIp != "127.0.0.1" && senderIp.isNotEmpty) {
+                  final peerName = msg["name"]?.toString() ?? "Unknown";
+                  final avatarName = msg["avatar"]?.toString();
+                  _handlePeerProfileReceived(senderIp, peerName, avatarName);
+
+                  // If this was an initial broadcast from peer, reply immediately with unicast discovery_reply
+                  // Unicast UDP bypasses wireless AP broadcast filters!
+                  if (msg["type"] == "discovery" && _cachedLocalIp != null) {
+                    final replyPayload = jsonEncode({
+                      "type": "discovery_reply",
+                      "name": deviceName,
+                      "ip": _cachedLocalIp,
+                      "avatar": deviceAvatarServedName,
+                      "time": DateTime.now().toIso8601String(),
+                    });
+                    try {
+                      _discoverySocket!.send(
+                        utf8.encode(replyPayload),
+                        dg.address,
+                        udpDiscoveryPort,
+                      );
+                    } catch (_) {}
+                  }
+                }
+              }
+            } catch (_) {}
+          }
+        });
+      }
 
       // Broadcast our presence every 3 seconds
+      _discoveryTimer?.cancel();
       _discoveryTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
-        // Refresh cached IP periodically
-        _cachedLocalIp = await getLocalIp();
+        // Refresh cached IP periodically, BUT do not overwrite with null if lookup fails
+        final freshIp = await getLocalIp();
+        if (freshIp != null && freshIp.isNotEmpty) {
+          _cachedLocalIp = freshIp;
+        }
 
         // Can't broadcast if we don't have a local IP yet
         if (_cachedLocalIp == null) {
@@ -591,23 +772,13 @@ class SocketService {
           "type": "discovery",
           "name": deviceName,
           "ip": _cachedLocalIp,
+          "avatar": deviceAvatarServedName,
           "time": DateTime.now().toIso8601String(),
         });
 
         final data = utf8.encode(payload);
 
-        // 1. Global Broadcast
-        try {
-          _discoverySocket!.send(
-            data,
-            InternetAddress("255.255.255.255"),
-            udpDiscoveryPort,
-          );
-        } catch (e) {
-          Logger.log("⚠️ Global broadcast failed: $e");
-        }
-
-        // 2. Subnet Broadcast (more reliable on modern routers)
+        // 1. Subnet Broadcast (most reliable on modern Wi-Fi routers)
         final subnetBroadcast = _getSubnetBroadcast(_cachedLocalIp!);
         if (subnetBroadcast != "255.255.255.255") {
           try {
@@ -620,6 +791,26 @@ class SocketService {
             Logger.log("⚠️ Subnet broadcast failed: $e");
           }
         }
+
+        // 2. Global Broadcast
+        try {
+          _discoverySocket!.send(
+            data,
+            InternetAddress("255.255.255.255"),
+            udpDiscoveryPort,
+          );
+        } catch (e) {
+          Logger.log("⚠️ Global broadcast failed: $e");
+        }
+
+        // 3. Local Multicast Group
+        try {
+          _discoverySocket!.send(
+            data,
+            InternetAddress("239.255.255.250"),
+            udpDiscoveryPort,
+          );
+        } catch (_) {}
       });
     } catch (e) {
       Logger.log("❌ Discovery error: $e");
@@ -648,7 +839,9 @@ class SocketService {
 
   /// Called by the UI isolate to push the known local IP into the background isolate.
   void setLocalIp(String ip) {
-    _cachedLocalIp = ip;
+    if (ip.isNotEmpty && ip != 'Unknown' && ip != 'Fetching IP...') {
+      _cachedLocalIp = ip;
+    }
   }
 
   /// Helper to get local IP — prefers WiFi/WLAN interfaces.
@@ -778,8 +971,12 @@ class SocketService {
       _serviceInstance?.on('start_discovery').listen((_) => startDiscovery());
       _serviceInstance?.on('stop_discovery').listen((_) => stopDiscovery());
       _serviceInstance?.on('start_server').listen((_) => startServer());
+      _serviceInstance?.on('broadcast_profile_update').listen((_) async {
+        await broadcastProfileUpdate();
+      });
     } else {
       // UI MODE (Proxy)
+      await acquireMulticastLock();
       // Listen to Background -> UI Events
       final service = FlutterBackgroundService();
 
@@ -826,6 +1023,12 @@ class SocketService {
       service.on('discovery_update').listen((event) {
         if (event != null) {
           _discoveredPeersController.add(Map<String, String>.from(event));
+        }
+      });
+
+      service.on('profile_update').listen((event) {
+        if (event != null) {
+          _profileUpdateController.add(Map<String, dynamic>.from(event));
         }
       });
 
